@@ -130,6 +130,9 @@ cv.addEventListener("pointerdown",e=>{if(playing)return;const {mx,my}=pos(e);if(
 cv.addEventListener("pointermove",e=>{const {mx,my}=pos(e);if(refDrag){const r=frames[cur]._ref,dx=mx-refDrag.mx,dy=my-refDrag.my;refDrag={mx,my};const ts=$("r_all").checked?frames:[frames[cur]];for(const f of ts)if(f._ref){f._ref.x+=dx;f._ref.y+=dy}syncRef();render();return}if(dragging)applyDrag(dragging,mx,my);else{const n=playing?null:pick(mx,my);if(n!==hover){hover=n;render()}}});
 const endD=()=>{dragging=null;refDrag=null;render()};cv.addEventListener("pointerup",endD);cv.addEventListener("pointercancel",endD);
 /* 프레임 */
+function gotoF(i){playing=false;$("play").textContent="▶ 재생";cur=(i+frames.length)%frames.length;syncUI()}
+$("prevf").onclick=()=>gotoF(cur-1);$("nextf").onclick=()=>gotoF(cur+1);
+document.addEventListener("keydown",e=>{if(e.target&&/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(e.key==="ArrowLeft")gotoF(cur-1);if(e.key==="ArrowRight")gotoF(cur+1)});
 $("add").onclick=()=>{frames.splice(cur+1,0,clone(frames[cur]));cur++;syncUI()};
 $("del").onclick=()=>{if(frames.length>1){frames.splice(cur,1);cur=Math.min(cur,frames.length-1);syncUI()}};
 $("left").onclick=()=>{if(cur>0){[frames[cur-1],frames[cur]]=[frames[cur],frames[cur-1]];cur--;syncUI()}};

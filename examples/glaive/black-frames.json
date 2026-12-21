@@ -1,0 +1,39 @@
+{
+  "fps": 25,
+  "frameSize": [
+    288,
+    176
+  ],
+  "pivot": [
+    144,
+    124
+  ],
+  "order": "row-major",
+  "direction": "right",
+  "animations": {
+    "run": {
+      "file": "black-run.png",
+      "cols": 4,
+      "rows": 4,
+      "frames": 16
+    },
+    "jump": {
+      "file": "black-jump.png",
+      "cols": 8,
+      "rows": 6,
+      "frames": 48
+    },
+    "attack": {
+      "file": "black-attack.png",
+      "cols": 12,
+      "rows": 10,
+      "frames": 120
+    },
+    "attack_fx": {
+      "file": "black-attack_fx.png",
+      "cols": 12,
+      "rows": 10,
+      "frames": 120
+    }
+  }
+}

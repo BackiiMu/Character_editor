@@ -15,6 +15,7 @@ canvas#cv{background:#0d0d0f;border:2px solid var(--panel);touch-action:none;cur
 button,select{background:#34294f;color:var(--ink);border:1px solid #4a4070;border-radius:6px;padding:5px 10px;font:inherit;cursor:pointer}
 button:hover,button.on{border-color:var(--acc);color:var(--acc)}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.examples a{color:var(--acc);text-underline-offset:3px;padding:4px 0}
 #strip{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
 #strip canvas{background:#0d0d0f;border:2px solid #34294f;border-radius:4px;cursor:pointer}#strip canvas.sel{border-color:var(--acc)}
 textarea{width:100%;height:90px;background:#0d0d0f;color:var(--ink);border:1px solid #4a4070;border-radius:6px;font:11px monospace}
@@ -28,6 +29,11 @@ textarea{width:100%;height:90px;background:#0d0d0f;color:var(--ink);border:1px s
 <script>window.onerror=function(m,s,l,c){var e=document.getElementById("err");e.style.display="block";e.textContent="오류: "+m+" ("+(s||"").split("/").pop()+" 줄 "+l+")"};</script>
 <h1>캐릭터 관절 편집기 (pixelfx)</h1>
 <p class="s">pixelfx의 관절(스켈레톤) 캐릭터입니다. 캔버스의 <b>점을 끌어서</b> 손·발·골반·가슴·머리·무기 끝을 움직이면 나머지 관절은 자동으로 풀립니다. 프레임을 추가해 동작을 만들고, 재생하고, JSON/PNG로 내보낼 수 있습니다.</p>
+<nav class="bar examples" aria-label="양날창 도트 애니메이션">
+  <span>양날창 예시 · 새 탭</span>
+  <a href="examples/glaive/black.html" target="_blank" rel="noopener">검은 실루엣</a>
+  <a href="examples/glaive/run.html" target="_blank" rel="noopener">컬러 모션</a>
+</nav>
 <div class="wrap">
 <div>
   <canvas id="cv" width="640" height="820"></canvas>

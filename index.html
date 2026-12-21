@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>캐릭터 관절 편집기</title>
+<style>
+:root{--bg:#15121f;--panel:#262038;--ink:#ece6fa;--mut:#9d94bb;--acc:#f2c14e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,"Apple SD Gothic Neo",sans-serif;padding:16px}
+h1{font-size:18px;margin:0 0 4px}p.s{color:var(--mut);margin:0 0 12px;max-width:980px}
+.wrap{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+canvas#cv{background:#0d0d0f;border:2px solid var(--panel);touch-action:none;cursor:crosshair;max-width:100%}
+.side{width:340px;max-width:100%}
+.box{background:var(--panel);border-radius:8px;padding:10px 12px;margin-bottom:10px}
+.box h3{margin:0 0 6px;font-size:13px;color:var(--acc)}
+.row{display:flex;align-items:center;gap:8px;margin:3px 0}.row label{width:70px;color:var(--mut);font-size:12px}.row input[type=range]{flex:1;accent-color:var(--acc)}.row span{width:42px;text-align:right;font-size:12px}
+button,select{background:#34294f;color:var(--ink);border:1px solid #4a4070;border-radius:6px;padding:5px 10px;font:inherit;cursor:pointer}
+button:hover,button.on{border-color:var(--acc);color:var(--acc)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+#strip{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+#strip canvas{background:#0d0d0f;border:2px solid #34294f;border-radius:4px;cursor:pointer}#strip canvas.sel{border-color:var(--acc)}
+textarea{width:100%;height:90px;background:#0d0d0f;color:var(--ink);border:1px solid #4a4070;border-radius:6px;font:11px monospace}
+#info{color:var(--mut);font-size:12px;min-height:18px}
+@media (max-width:860px){body{padding:8px;overflow-x:hidden}.wrap>div{width:100%;max-width:100%;min-width:0}.row{flex-wrap:nowrap}.row select{max-width:140px}textarea{max-width:100%}.wrap{gap:8px}.side{width:100%}canvas#cv{width:100%;height:auto}
+ button,select{min-height:40px;padding:8px 12px}input[type=range]{height:28px}.row label{width:84px}.row input[type=range]{min-width:0}
+ #strip canvas{width:64px;height:80px}.bar{gap:8px}h1{font-size:16px}p.s{font-size:12px}}
+</style></head><body>
+<div id="err" style="display:none;position:fixed;left:0;right:0;top:0;z-index:99;background:#7a1020;color:#fff;padding:8px 12px;font:12px/1.4 monospace;white-space:pre-wrap"></div>
+<noscript><p style="color:#f66">JavaScript가 꺼져 있어 동작하지 않습니다. 브라우저(크롬/사파리)로 열어 주세요.</p></noscript>
+<script>window.onerror=function(m,s,l,c){var e=document.getElementById("err");e.style.display="block";e.textContent="오류: "+m+" ("+(s||"").split("/").pop()+" 줄 "+l+")"};</script>
+<h1>캐릭터 관절 편집기 (pixelfx)</h1>
+<p class="s">pixelfx의 관절(스켈레톤) 캐릭터입니다. 캔버스의 <b>점을 끌어서</b> 손·발·골반·가슴·머리·무기 끝을 움직이면 나머지 관절은 자동으로 풀립니다. 프레임을 추가해 동작을 만들고, 재생하고, JSON/PNG로 내보낼 수 있습니다.</p>
+<div class="wrap">
+<div>
+  <canvas id="cv" width="640" height="820"></canvas>
+  <div id="info"></div>
+  <div class="bar"><button id="play">▶ 재생</button><label>속도 <input id="fps" type="range" min="2" max="24" value="8"> <span id="fpsv">8</span>fps</label>
+   <label><input id="interp" type="checkbox" checked> 프레임 사이 보간</label><label><input id="onion" type="checkbox" checked> 어니언스킨</label><label><input id="bones" type="checkbox" checked> 뼈대 보기</label><label><input id="tint" type="checkbox"> 색 입히기</label></div>
+  <div id="strip"></div>
+  <div class="bar"><button id="add">+ 복제 추가</button><button id="del">삭제</button><button id="left">◀ 앞으로</button><button id="right">뒤로 ▶</button>
+   <select id="preset"><option value="">예시 불러오기…</option><option value="stand">서 있기</option><option value="ready">검 준비</option><option value="run">달리기</option><option value="sword">검 휘두르기</option><option value="spear">창 휘두르기</option><option value="punch">주먹 지르기</option></select></div>
+</div>
+<div class="side">
+ <div class="box"><h3>참고 이미지 (겹쳐 보기)</h3>
+  <div class="bar"><button id="imgb">이미지 불러오기</button><input type="file" id="imgf" accept="image/*" multiple style="display:none"><button id="imgm">이미지 이동 모드</button><button id="imgx">이미지 지우기</button></div>
+  <div class="row"><label>투명도</label><input type="range" id="r_a" min="0" max="1" step="0.02" value="0.5"><span>0.50</span></div>
+  <div class="row"><label>크기</label><input type="range" id="r_s" min="0.1" max="4" step="0.02" value="1"><span>1.00</span></div>
+  <div class="row"><label>위치 X</label><input type="range" id="r_x" min="-600" max="600" step="1" value="0"><span>0</span></div>
+  <div class="row"><label>위치 Y</label><input type="range" id="r_y" min="-700" max="500" step="1" value="0"><span>0</span></div>
+  <div class="row"><label></label><label style="width:auto"><input type="checkbox" id="r_all" checked> 모든 프레임에 같은 설정</label></div>
+  <div class="row"><label></label><label style="width:auto"><input type="checkbox" id="r_front"> 캐릭터 위에 그리기</label></div>
+  <div style="font-size:11px;color:var(--mut)">여러 장을 한 번에 고르면 현재 프레임부터 순서대로 붙고, 프레임이 모자라면 새로 만듭니다. '이미지 이동 모드'에서는 캔버스를 끌어 이미지를 옮깁니다.</div></div>
+ <div class="box"><h3>몸통</h3>
+  <div class="row"><label>숙임 crouch</label><input type="range" id="s_crouch" min="0" max="14" step="0.1"><span></span></div>
+  <div class="row"><label>기울기 lean</label><input type="range" id="s_lean" min="-10" max="12" step="0.1"><span></span></div>
+  <div class="row"><label>회전 yaw</label><input type="range" id="s_yaw" min="-3.14" max="3.14" step="0.02"><span></span></div>
+  <div class="row"><label>가슴 turn</label><input type="range" id="s_turn" min="-1" max="2.2" step="0.02"><span></span></div>
+  <div class="row"><label>머리 roll</label><input type="range" id="s_hx" min="-6" max="6" step="0.1"><span></span></div>
+  <div class="row"><label>머리 nod</label><input type="range" id="s_hy" min="-6" max="6" step="0.1"><span></span></div>
+  <div class="row"><label>높이 y</label><input type="range" id="s_y" min="-30" max="0" step="0.5"><span></span></div>
+  <div class="row"><label>굵기</label><input type="range" id="s_thick" min="0.45" max="1.1" step="0.01" value="0.72"><span>0.72</span></div>
+  <div class="row"><label></label><label style="width:auto"><input type="checkbox" id="c_turn"> 가슴 방향 직접 지정</label></div>
+ </div>
+ <div class="box"><h3>무기</h3>
+  <div class="row"><label>무기</label><select id="weapon"></select><label style="width:auto"><input type="checkbox" id="two"> 양손</label></div>
+  <div class="row"><label>각도 sa</label><input type="range" id="s_sa" min="-3.14" max="3.14" step="0.02"><span></span></div>
+ </div>
+ <div class="box"><h3>점 (끌어서 이동)</h3><div id="pts" style="font-size:12px;color:var(--mut)"></div>
+  <div class="bar"><button id="reset">이 프레임 서 있기로 초기화</button><button id="mirror">좌우 손발 바꾸기</button><button id="autoj">팔꿈치·무릎·발끝 자동</button></div></div>
+ <div class="box"><h3>내보내기 / 불러오기</h3>
+  <div class="bar"><button id="png1">현재 프레임 PNG</button><button id="sheet">스프라이트시트 PNG</button><button id="json">JSON 복사</button><button id="load">JSON 적용</button></div>
+  <textarea id="ta" placeholder="여기에 JSON이 나옵니다. 붙여넣고 '적용'하면 불러옵니다."></textarea></div>
+</div></div>
+<script src="rig.bundle.js?v=1"></script>
+<script src="app.js?v=1"></script></body></html>

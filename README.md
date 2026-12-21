@@ -25,6 +25,12 @@ GitHub Pages로 올라가 있으면 휴대폰 브라우저에서 바로 열립�
 
 엔진(`src/`)을 고쳤다면 `npm i && npm run build`로 `rig.bundle.js`를 다시 만들고, `index.html`의 `rig.bundle.js?v=` 숫자를 올립니다.
 
+## pixelfx 스킬
+
+`.claude/skills/pixelfx/SKILL.md`에 pixelfx 스킬을 넣어 두었습니다. 이 폴더에서 Claude Code를 열면 스킬이 자동으로 잡힙니다.
+스킬이 쓰는 도구와 이펙트 라이브러리 전체(`tools/render.mjs` 등)는 용량 때문에 포함하지 않았고, 필요할 때 `git clone https://github.com/patch-gg/pixelfx`로 받아 씁니다.
+이 저장소의 `src/vendor`와 `src/rig.js`는 pixelfx 코어에서 캐릭터 관절에 필요한 부분만 가져온 것입니다.
+
 ## 폰에서 고치고 바로 보기
 
 GitHub 앱이나 github.com에서 `app.js`/`index.html`을 열어 연필(편집) 버튼으로 수정하고 커밋하면, 1~2분 뒤 Pages 주소에 반영됩니다(새로고침 필요).

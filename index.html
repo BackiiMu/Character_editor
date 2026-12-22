@@ -8,7 +8,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,
 h1{font-size:18px;margin:0 0 4px}p.s{color:var(--mut);margin:0 0 12px;max-width:980px}
 .wrap{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
 canvas#cv{background:#0d0d0f;border:2px solid var(--panel);touch-action:none;cursor:crosshair;max-width:100%}
-.side{width:340px;max-width:100%}
+.side{width:340px;max-width:100%}.wrap>div:first-child{flex:1 1 600px;min-width:0}
 .box{background:var(--panel);border-radius:8px;padding:10px 12px;margin-bottom:10px}
 .box h3{margin:0 0 6px;font-size:13px;color:var(--acc)}
 .row{display:flex;align-items:center;gap:8px;margin:3px 0}.row label{width:70px;color:var(--mut);font-size:12px}.row input[type=range]{flex:1;accent-color:var(--acc)}.row span{width:42px;text-align:right;font-size:12px}
@@ -38,13 +38,13 @@ textarea{width:100%;height:90px;background:#0d0d0f;color:var(--ink);border:1px s
 </nav>
 <div class="wrap">
 <div>
-  <canvas id="cv" width="640" height="820"></canvas>
+  <canvas id="cv" width="1200" height="900"></canvas>
   <div id="info"></div>
   <div class="bar"><button id="play">▶ 재생</button><label>속도 <input id="fps" type="range" min="2" max="24" value="8"> <span id="fpsv">8</span>fps</label>
    <label><input id="interp" type="checkbox" checked> 프레임 사이 보간</label><label><input id="onion" type="checkbox" checked> 어니언스킨</label><label><input id="bones" type="checkbox" checked> 뼈대 보기</label><label><input id="tint" type="checkbox"> 색 입히기</label></div>
   <div id="strip"></div>
   <div class="bar"><button id="prevf">◀ 이전 프레임</button><button id="nextf">다음 프레임 ▶</button><button id="add">+ 복제 추가</button><button id="del">삭제</button><button id="left">순서 ← 앞으로</button><button id="right">순서 뒤로 →</button>
-   <select id="preset"><option value="">예시 불러오기…</option><option value="stand">서 있기</option><option value="ready">검 준비</option><option value="run">달리기</option><option value="run_fixed">예시 달리기(픽스)</option><option value="sword">검 휘두르기</option><option value="spear">창 휘두르기</option><option value="punch">주먹 지르기</option></select></div>
+   <select id="preset"><option value="">예시 불러오기…</option><option value="stand">서 있기</option><option value="ready">검 준비</option><option value="run">달리기</option><option value="run_fixed">예시 달리기(픽스)</option><option value="sword">검 휘두르기</option><option value="spear">창 휘두르기</option><option value="punch">주먹 지르기</option><option value="pole">양날창 연속 공격</option><option value="great">대검 2연격</option><option value="cleave">대검 내려치기 (pixelfx)</option><option value="rifle">총 쏘기</option><option value="bow">활 쏘기</option></select></div>
 </div>
 <div class="side">
  <div class="box"><h3>참고 이미지 (겹쳐 보기)</h3>
@@ -69,7 +69,19 @@ textarea{width:100%;height:90px;background:#0d0d0f;color:var(--ink);border:1px s
  </div>
  <div class="box"><h3>무기</h3>
   <div class="row"><label>무기</label><select id="weapon"></select><label style="width:auto"><input type="checkbox" id="two"> 양손</label></div>
-  <div class="row"><label>각도 sa</label><input type="range" id="s_sa" min="-3.14" max="3.14" step="0.02"><span></span></div>
+  <div class="row"><label>각도 sa</label><input type="range" id="s_sa" min="-7" max="7" step="0.02"><span></span></div>
+  <div class="row"><label>앞뒤 이동</label><input type="range" id="s_wg" min="-30" max="30" step="0.5"><span></span></div>
+  <div class="row"><label>위아래 이동</label><input type="range" id="s_wk" min="-10" max="10" step="0.5"><span></span></div>
+  <div class="row"><label></label><label style="width:auto"><input type="checkbox" id="w_nock"> 화살 걸기</label><label style="width:auto"><input type="checkbox" id="w_pull"> 시위 당김(먼 손으로)</label></div>
+  <div class="bar"><select id="wtpl"><option value="">+ 새 무기 (템플릿)…</option><option value="pole">장창 (긴 막대기)</option><option value="great">대검</option><option value="rifle">총 (소총)</option><option value="bow">활</option><option value="glaive">양날창</option><option value="blank">빈 무기</option></select><button id="wdel">이 무기 삭제</button></div>
+  <div id="wed" style="display:none">
+   <div class="row"><label>이름</label><input id="w_name" style="flex:1;min-width:0;background:#0d0d0f;color:var(--ink);border:1px solid #4a4070;border-radius:6px;padding:6px"></div>
+   <div class="row"><label>반대손 위치</label><input type="number" id="w_two" step="0.5" style="width:70px;background:#0d0d0f;color:var(--ink);border:1px solid #4a4070;border-radius:6px;padding:6px"><label style="width:auto"><input type="checkbox" id="w_across"> 가로로 쥠(총·활)</label></div>
+   <div id="wparts"></div>
+   <div class="bar"><select id="wadd"><option value="">+ 부품 추가…</option><option value="haft">막대(자루)</option><option value="blade">날</option><option value="bar">가로대(가드)</option><option value="box">네모(총몸·머리)</option><option value="arc">활 모양</option></select><button id="wjson">무기 JSON 복사</button><button id="wload">무기 JSON 적용</button></div>
+   <textarea id="wta" style="height:60px" placeholder="무기 JSON"></textarea>
+   <div style="font-size:11px;color:var(--mut)">손(주먹)이 i=0, 무기 방향이 +i, 옆으로 k. 숫자를 바꾸면 바로 그려집니다. 내 무기는 이 브라우저에 저장되고 프레임 JSON에도 같이 들어갑니다.</div>
+  </div>
  </div>
  <div class="box"><h3>점 (끌어서 이동)</h3><div id="pts" style="font-size:12px;color:var(--mut)"></div>
   <div class="bar"><button id="reset">이 프레임 서 있기로 초기화</button><button id="mirror">좌우 손발 바꾸기</button><button id="autoj">팔꿈치·무릎·발끝 자동</button></div></div>
@@ -77,5 +89,5 @@ textarea{width:100%;height:90px;background:#0d0d0f;color:var(--ink);border:1px s
   <div class="bar"><button id="png1">현재 프레임 PNG</button><button id="sheet">스프라이트시트 PNG</button><button id="json">JSON 복사</button><button id="load">JSON 적용</button></div>
   <textarea id="ta" placeholder="여기에 JSON이 나옵니다. 붙여넣고 '적용'하면 불러옵니다."></textarea></div>
 </div></div>
-<script src="rig.bundle.js?v=1"></script>
-<script src="app.js?v=4"></script></body></html>
+<script src="rig.bundle.js?v=4"></script>
+<script src="app.js?v=21"></script></body></html>

@@ -1,1 +1,1 @@
-export { posed, posedParts, skeleton, shortfall, STAND, WEAPONS } from "./rig.js";
+export { posed, posedParts, skeleton, shortfall, STAND, WEAPONS, MATERIALS, setWeapon, delWeapon } from "./rig.js";

@@ -254,6 +254,17 @@ function along(H, axis, side, part) {
     plot(idx, z + 0.05, 2, part, 2, wx, wy, c);
   };
   T.at = (i, k) => [H[0] + axis[0] * i + side[0] * k, H[1] + axis[1] * i + side[1] * k, H[2] + axis[2] * i + side[2] * k];
+  T.line = (A, B, c) => {
+    const n = Math.max(2, Math.ceil(len(sub(B, A)) / 0.4));
+    for (let k = 0; k <= n; k++) {
+      const P = add(A, mul(sub(B, A), k / n)), wx = Math.round(P[0]), wy = Math.round(P[1]);
+      if (clipWeapon && wy < 0) continue;
+      const idx = (OY - wy) * BW + (OX + wx);
+      if (idx < 0 || idx >= BW * BH) continue;
+      curFrameIndex = -1;
+      plot(idx, P[2] + 0.05, 2, part, 2, wx, wy, c);
+    }
+  };
   return T;
 }
 const STEEL = Object.fromEntries(Object.entries({ hi: "#ffffff", a: "#e8edf6", b: "#a4afc6", d: "#68748f", gold: "#ffd84a", goldD: "#b8862a", grip: "#7a3a2a", gripD: "#4a2018", wood: "#8a5a32", woodD: "#5a3820", dark: "#3a3448", darkD: "#262033", olive: "#58663f", oliveA: "#7d8c58", oliveD: "#3a4529" }).map(([k, v]) => [k, hex(v) >>> 0]));
@@ -355,6 +366,54 @@ export const WEAPONS = {
   } },
 };
 
+// ---- weapons made from parts (the editor builds these): along i from the fist, across k
+export const MATERIALS = { steel: [STEEL.a, STEEL.d, STEEL.hi, STEEL.b], gold: [STEEL.gold, STEEL.goldD, STEEL.gold, STEEL.goldD], wood: [STEEL.wood, STEEL.woodD, STEEL.wood, STEEL.woodD], grip: [STEEL.grip, STEEL.gripD, STEEL.grip, STEEL.gripD], dark: [STEEL.dark, STEEL.darkD, STEEL.b, STEEL.darkD], olive: [STEEL.oliveA, STEEL.oliveD, STEEL.oliveA, STEEL.olive] };
+const mat = (n) => MATERIALS[n] || MATERIALS.steel;
+export function makeWeapon(def) {
+  const parts = def.parts || [];
+  const W = { across: !!def.across, draw(T, q, off) {
+    for (const p of parts) {
+      const m = mat(p.m);
+      if (p.t === "haft") {
+        const r = p.r ?? 0.8;
+        for (let i = p.from; i <= p.to + 0.01; i += 0.4) for (let k = -r; k <= r + 0.01; k += 0.4) T(i, k, k > 0.1 ? m[1] : m[0]);
+      } else if (p.t === "blade") {
+        const from = p.from, L = p.len, w = p.w, pt = Math.min(L, p.point ?? 5);
+        const sg = L < 0 ? -1 : 1, LA = Math.abs(L);
+        for (let rr = 0; rr <= LA + 0.01; rr += 0.4) {
+          const i = from + sg * rr, wd = rr > LA - pt ? Math.max(0, ((LA - rr) / pt) * w) : w;
+          for (let k = -wd; k <= wd + 0.01; k += 0.4) T(i, k, k < -w * 0.4 ? m[2] : k > w * 0.4 ? m[1] : m[0]);
+        }
+        if (p.ridge) for (let rr = 1; rr <= LA - pt * 0.6; rr += 0.4) T(from + sg * rr, 0, m[3]);
+      } else if (p.t === "bar") {
+        const h = p.half;
+        for (let k = -h; k <= h + 0.01; k += 0.4) (T(p.at, k, Math.abs(k) > h - 1 ? m[1] : m[0]), T(p.at + 0.4, k, m[1]));
+      } else if (p.t === "box") {
+        const a = Math.min(p.i0, p.i1), b = Math.max(p.i0, p.i1), c = Math.min(p.k0, p.k1), d = Math.max(p.k0, p.k1);
+        for (let i = a; i <= b + 0.01; i += 0.4) for (let k = c; k <= d + 0.01; k += 0.4) T(i, k, k < c + 0.7 ? m[2] : k > d - 0.7 ? m[1] : i > b - 0.5 ? m[1] : m[0]);
+      } else if (p.t === "arc") {
+        const h = p.half, bu = p.bulge, i0 = p.i0 ?? -1;
+        for (let u = -1; u <= 1.001; u += 0.025) {
+          const k = u * h, i = bu * (1 - u * u) + i0;
+          T(i, k, Math.abs(u) > 0.85 ? STEEL.goldD : m[0]);
+          T(i + 0.8, k, m[1]);
+        }
+        const A = T.at(i0, -h), B = T.at(i0, h), mid = q.pull ? off : T.at(i0, 0);
+        if (p.string !== 0) { T.line(A, mid, STEEL.a); T.line(B, mid, STEEL.a); }
+        if (q.nocked) {
+          const tip = T.at(i0 + 14, 0);
+          T.line(mid, tip, STEEL.wood);
+          for (let i = i0 + 10; i <= i0 + 14; i += 0.4) for (let k = -(i0 + 14 - i) * 0.45; k <= (i0 + 14 - i) * 0.45; k += 0.4) T(i, k, STEEL.hi);
+        }
+      }
+    }
+  } };
+  if (def.two !== undefined && def.two !== null && def.two !== "") W.two = +def.two;
+  return W;
+}
+export function setWeapon(name, def) { WEAPONS[name] = makeWeapon(def); CACHE.clear(); }
+export function delWeapon(name) { delete WEAPONS[name]; CACHE.clear(); }
+
 // ---- flat tones, seams, and one clean ink line
 function finish(S, restFrames) {
   const dim = (part) => part >= PART.upperF && part <= PART.handF ? 1 : part >= PART.thighF && part <= PART.footF ? 1 : 0;
@@ -448,7 +507,16 @@ function render(pose) {
   clipWeapon = !air && !!q.clip;
   drawBody(S);
   clipBody = false;
-  if (S.W) S.W.draw(along(S.armN.end, S.axis, S.side, PART.weapon), q, S.armF.end);
+  if (S.W) {
+    const T0 = along(S.armN.end, S.axis, S.side, PART.weapon), g = q.wg ?? 0, kk = q.wk ?? 0;
+    let T = T0;
+    if (g || kk) {
+      T = (i, k, c, l) => T0(i + g, k + kk, c, l);
+      T.at = (i, k) => T0.at(i + g, k + kk);
+      T.line = T0.line;
+    }
+    S.W.draw(T, q, S.armF.end);
+  }
   if (S.OW) {
     const sb = q.sb ?? Math.PI;
     let ax = [Math.cos(sb), -Math.sin(sb), 0], sd = [-Math.sin(sb), -Math.cos(sb), 0];

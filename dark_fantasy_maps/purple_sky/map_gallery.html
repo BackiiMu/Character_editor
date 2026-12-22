@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>달빛 지역 · 횡스크롤 맵 3종</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#100d15;color:#ece6f0;font:16px/1.55 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif}
+    main{width:min(1200px,94vw);margin:35px auto 70px}h1{font-size:28px;margin:0 0 6px}header p{margin:0 0 27px;color:#ada1b7}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,345px),1fr));gap:18px}
+    article{border:1px solid #51465d;background:#1d1826;padding:14px;box-shadow:0 12px 24px #08060d55}
+    img{display:block;width:100%;height:auto;image-rendering:pixelated;background:#20192c;border:1px solid #41384e}
+    h2{font-size:20px;margin:12px 0 4px}article p{min-height:3em;margin:0 0 13px;color:#bcb1c5;font-size:14px}
+    a{display:inline-block;color:#f0e7f3;background:#43334f;border:1px solid #8b7498;text-decoration:none;padding:8px 13px;border-radius:4px}
+    a:hover,a:focus-visible{background:#5d4770}
+    .tag{font-size:12px;color:#cfb8d8;background:#3a2e43;padding:3px 7px;margin-left:7px;vertical-align:middle}
+    footer{color:#8e8297;font-size:13px;margin-top:24px}
+  </style>
+</head>
+<body><main>
+  <header><h1>달빛 지역 · 맵 3종</h1><p>달과 구름은 공통 배경입니다. 구조물과 발판 구성을 바꾼 횡스크롤 액션 맵을 비교해 보세요.</p></header>
+  <div class="grid">
+    <article>
+      <img src="cathedral_fixed_preview.gif" alt="무너진 성당 맵 달리기 미리보기">
+      <h2>무너진 성당 <span class="tag">픽스</span></h2>
+      <p>장미창과 부서진 아치 사이를 달리는 기존 맵의 고정본.</p>
+      <a href="cathedral_fixed.html">맵 열기</a>
+    </article>
+    <article>
+      <img src="bell_run_preview.gif" alt="기울어진 종탑 맵 달리기 미리보기">
+      <h2>기울어진 종탑</h2>
+      <p>종탑 실루엣과 끊어진 석교가 이어지는 높은 수직 동선.</p>
+      <a href="bell_run_demo.html">맵 열기</a>
+    </article>
+    <article>
+      <img src="thorn_run_preview.gif" alt="가시 묘지 맵 달리기 미리보기">
+      <h2>가시 묘지</h2>
+      <p>앙상한 나무와 묘지, 낡은 목교와 뿌리를 지나는 구간.</p>
+      <a href="thorn_run_demo.html">맵 열기</a>
+    </article>
+  </div>
+  <footer>맵을 열면 자동 이동이 재생됩니다. A/D 또는 ←/→로 직접 이동하고 Space·W·↑로 점프할 수 있습니다.</footer>
+</main></body>
+</html>

@@ -1,0 +1,895 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>무너진 성당 · 달리기 시안</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#100d15;color:#eee;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif}
+main{width:min(96vw,980px);margin:20px auto 40px}h1{font-size:22px;margin:0 0 4px}p{color:#b8aebd;margin:0 0 14px}
+canvas{display:block;width:100%;height:auto;image-rendering:pixelated;border:1px solid #5d536a;background:#211b2c}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}button{background:#30283a;color:inherit;border:1px solid #85748d;border-radius:5px;padding:9px 13px;font:inherit;cursor:pointer;touch-action:none}
+button:hover{background:#4a3a58}#status{margin-left:auto;color:#b8aebd;font-size:13px}.touch{margin-top:10px}
+small{display:block;color:#968b9b;margin-top:9px}button:focus-visible{outline:2px solid #d6b9d6;outline-offset:2px}
+</style></head><body><main>
+<h1>무너진 성당 · 발판 이동 시안</h1>
+<p>앞쪽 돌 발판 위로 달리고 점프합니다. 하늘·달·구름·성당이 각각 다른 속도로 움직입니다.</p>
+<canvas id="game" width="480" height="320" aria-label="고딕 성당 발판 위를 달리는 캐릭터"></canvas>
+<div class="row"><button id="mode">직접 조작</button><button id="restart">처음부터</button><span id="status" role="status"></span></div>
+<div class="row touch"><button id="left" aria-label="왼쪽 이동">◀</button><button id="right" aria-label="오른쪽 이동">▶</button><button id="jump">점프</button></div>
+<small>키보드: A/D 또는 ←/→ 이동, Space·W·↑ 점프. 움직임 키를 누르면 자동 재생에서 직접 조작으로 전환됩니다.</small>
+</main><script>// Pixel-painted sky from the first cathedral concept. No architecture or terrain.
+(() => {
+  const W = 960, H = 480;
+  let pixels = new Uint32Array(W * H), opacity = null;
+  const clamp = x => Math.max(0, Math.min(1, x));
+  function mix(a, b, t) {
+    t = clamp(t); const u = 1 - t;
+    return ((u * (a >> 16) + t * (b >> 16)) << 16) |
+      ((u * ((a >> 8) & 255) + t * ((b >> 8) & 255)) << 8) |
+      (u * (a & 255) + t * (b & 255));
+  }
+  function put(x, y, color, alpha = 1) {
+    if (x < 0 || y < 0 || x >= W || y >= H) return;
+    const i = y * W + x;
+    alpha = clamp(alpha);
+    if (!opacity) { pixels[i] = alpha >= 1 ? color : mix(pixels[i], color, alpha); return; }
+    const behind = opacity[i] / 255, combined = alpha + behind * (1 - alpha);
+    if (combined <= 0) return;
+    pixels[i] = behind ? mix(pixels[i], color, alpha / combined) : color;
+    opacity[i] = Math.round(combined * 255);
+  }
+  function block(x, y, w, h, color, alpha = 1) {
+    for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) put(xx, yy, color, alpha);
+  }
+  function hash(x, y, seed = 0) {
+    let n = Math.imul(x + 1013, 374761393) ^ Math.imul(y + 379 + seed * 101, 668265263);
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+  }
+  function noise(x, y, scale, seed) {
+    x /= scale; y /= scale;
+    const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+    const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+    const a = hash(ix, iy, seed), b = hash(ix + 1, iy, seed);
+    const c = hash(ix, iy + 1, seed), d = hash(ix + 1, iy + 1, seed);
+    return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v;
+  }
+  function fbm(x, y, seed) {
+    return noise(x, y, 128, seed) * .48 + noise(x, y, 53, seed + 1) * .33 + noise(x, y, 19, seed + 2) * .19;
+  }
+  function gradient() {
+    const stops = [[0, 0x161321], [95, 0x211a32], [210, 0x30263f], [320, 0x3e324f], [479, 0x51445f]];
+    const bayer = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+    for (let y = 0; y < H; y++) {
+      let j = 1; while (j < stops.length - 1 && y > stops[j][0]) j++;
+      const [a, c0] = stops[j - 1], [b, c1] = stops[j];
+      for (let x = 0; x < W; x++) {
+        const dither = (bayer[y & 3][x & 3] - 7.5) / 180;
+        const t = clamp((y - a) / (b - a) + dither);
+        pixels[y * W + x] = mix(c0, c1, t);
+      }
+    }
+  }
+  function stars() {
+    for (let i = 0; i < 180; i++) {
+      const x = Math.floor(hash(i, 5, 17) * W), y = Math.floor(hash(i, 21, 3) * 235);
+      const n = hash(i, 74, 11);
+      put(x, y, n > .88 ? 0xb2a7c6 : 0x77718e, n > .88 ? .72 : .38);
+      if (n > .965) { put(x - 1, y, 0x9b8ea9, .32); put(x + 1, y, 0x9b8ea9, .32); put(x, y - 1, 0x9b8ea9, .32); }
+    }
+  }
+  function moon() {
+    const cx = 602, cy = 69, radius = 36;
+    // Low contrast halo behind the disk.
+    for (let y = cy - 115; y <= cy + 115; y += 2) for (let x = cx - 115; x <= cx + 115; x += 2) {
+      const d = Math.hypot(x - cx, y - cy), t = clamp((115 - d) / 87);
+      if (t > 0) block(x, y, 2, 2, 0x9284ac, t * t * .18);
+    }
+    for (let y = cy - radius - 2; y <= cy + radius + 2; y++) for (let x = cx - radius - 2; x <= cx + radius + 2; x++) {
+      const dx = x - cx, dy = y - cy;
+      const irregular = (noise(x, y, 11, 31) - .5) * 2.2;
+      const d = Math.hypot(dx, dy);
+      if (d > radius + irregular) continue;
+      let light = clamp(.54 - dx / (radius * 2.9) - dy / (radius * 5));
+      let color = mix(0x9e91ac, 0xddd2d9, light);
+      const grain = fbm(x, y, 44);
+      if (grain < .40) color = mix(color, 0x877e98, (.40 - grain) * 1.3);
+      const craters = [[-16, -12, 9, 5], [14, -20, 6, 4], [18, 14, 11, 6], [-12, 20, 7, 4], [3, 2, 5, 3]];
+      for (const [px, py, rx, ry] of craters) {
+        const dd = ((dx - px) / rx) ** 2 + ((dy - py) / ry) ** 2;
+        if (dd < 1) color = mix(color, 0x8f849e, (1 - dd) * .38);
+      }
+      if (d > radius - 2) color = mix(color, 0xe5dae1, .35);
+      put(x, y, color);
+    }
+  }
+  function cloudBank(groups, base, highlight, opacity, seed, blockSize = 3) {
+    const y0 = Math.max(0, Math.floor(Math.min(...groups.map(g => g[1] - g[3])) / blockSize) * blockSize);
+    const y1 = Math.min(H, Math.ceil(Math.max(...groups.map(g => g[1] + g[3])) / blockSize) * blockSize);
+    for (let y = y0; y < y1; y += blockSize) for (let x = 0; x < W; x += blockSize) {
+      let shape = -1;
+      for (const [cx, cy, rx, ry] of groups) {
+        const dx = (x - cx) / rx, dy = (y - cy) / ry;
+        shape = Math.max(shape, 1 - dx * dx - dy * dy);
+      }
+      const n = fbm(x, y, seed), edge = shape + (n - .5) * 1.22;
+      if (edge <= .03) continue;
+      const alpha = clamp(edge * 1.65) * opacity;
+      const color = mix(base, highlight, clamp((.55 - n) * .9 + .28));
+      block(x, y, blockSize, blockSize, color, alpha);
+    }
+  }
+  function mist() {
+    for (let i = 0; i < 95; i++) {
+      const x = Math.floor(hash(i, 13, 90) * W), y = 246 + Math.floor(hash(i, 22, 92) * 226);
+      const length = 12 + Math.floor(hash(i, 31, 94) * 96);
+      const color = i % 3 ? 0xaaa0b4 : 0x685d7a;
+      for (let xx = x; xx < x + length; xx++) put(xx, y, color, .10 + hash(i, 7, 96) * .10);
+    }
+  }
+  function renderLayers() {
+    const base = new Uint32Array(W * H);
+    pixels = base; opacity = null;
+    gradient(); stars();
+    const moonLayer = { pixels: new Uint32Array(W * H), alpha: new Uint8Array(W * H) };
+    pixels = moonLayer.pixels; opacity = moonLayer.alpha;
+    moon();
+    const cloudLayer = { pixels: new Uint32Array(W * H), alpha: new Uint8Array(W * H) };
+    pixels = cloudLayer.pixels; opacity = cloudLayer.alpha;
+    // Behind the moon and across the upper sky.
+    cloudBank([[49, 165, 205, 36], [271, 143, 158, 29], [448, 151, 160, 28], [760, 134, 161, 35], [947, 171, 159, 39]],
+      0x352d48, 0x5a5068, .63, 4, 2);
+    // Two translucent veils pass across the moon instead of stopping below it.
+    cloudBank([[501, 83, 102, 18], [610, 73, 112, 18], [738, 90, 91, 19]],
+      0x40364f, 0x86788f, .68, 18, 2);
+    cloudBank([[557, 58, 87, 9], [688, 55, 99, 11]],
+      0x62546f, 0xb2a4bd, .27, 24, 2);
+    cloudBank([[5, 268, 190, 56], [190, 255, 154, 49], [411, 279, 175, 61], [620, 245, 153, 53], [847, 266, 187, 62], [1030, 265, 149, 50]],
+      0x352d49, 0x665a76, .69, 38, 3);
+    cloudBank([[16, 350, 205, 72], [240, 377, 184, 68], [492, 348, 205, 69], [731, 387, 206, 78], [973, 358, 183, 81]],
+      0x473b5a, 0x70617d, .76, 66, 3);
+    cloudBank([[42, 475, 265, 99], [327, 464, 251, 87], [636, 460, 253, 96], [942, 468, 281, 104]],
+      0x51445f, 0x81738d, .64, 84, 4);
+    mist();
+    opacity = null;
+    return { width: W, height: H, base, moon: moonLayer, clouds: cloudLayer };
+  }
+  function render() {
+    const layers = renderLayers(), out = layers.base.slice();
+    for (const layer of [layers.moon, layers.clouds]) for (let i = 0; i < out.length; i++)
+      if (layer.alpha[i]) out[i] = mix(out[i], layer.pixels[i], layer.alpha[i] / 255);
+    return { width: W, height: H, pixels: out };
+  }
+  globalThis.PurpleSky = { render, renderLayers };
+})();
+
+// Gothic ruins behind the playfield. This layer has no floor or walkable platforms.
+(() => {
+  const W = 960, H = 480;
+  const color = new Uint32Array(W * H), alpha = new Uint8Array(W * H);
+  const ink = {
+    far: 0x222235, farEdge: 0x38364b,
+    wall: 0x272334, wallLight: 0x695d78, lip: 0xa08da9,
+    opening: 0x14111e, glass: 0x694676, glassLight: 0xba97c7,
+    glint: 0xe3c2e7,
+  };
+  const clamp = x => Math.max(0, Math.min(1, x));
+  function mix(a, b, t) {
+    t = clamp(t); const q = 1 - t;
+    return ((q * (a >> 16) + t * (b >> 16)) << 16) |
+      ((q * ((a >> 8) & 255) + t * ((b >> 8) & 255)) << 8) |
+      (q * (a & 255) + t * (b & 255));
+  }
+  function pixel(x, y, c, a = 255) {
+    x = Math.round(x); y = Math.round(y);
+    if (x < 0 || x >= W || y < 0 || y >= H) return;
+    const i = y * W + x; color[i] = c; alpha[i] = a;
+  }
+  function rect(x, y, w, h, c, a = 255) {
+    const x0 = Math.max(0, Math.round(x)), x1 = Math.min(W, Math.round(x + w));
+    const y0 = Math.max(0, Math.round(y)), y1 = Math.min(H, Math.round(y + h));
+    for (let yy = y0; yy < y1; yy++) for (let xx = x0; xx < x1; xx++) pixel(xx, yy, c, a);
+  }
+  function line(x, y, X, Y, c, a = 255, thickness = 1) {
+    const n = Math.max(1, Math.ceil(Math.max(Math.abs(X - x), Math.abs(Y - y))));
+    for (let i = 0; i <= n; i++) {
+      const xx = x + (X - x) * i / n, yy = y + (Y - y) * i / n;
+      rect(xx - thickness / 2, yy - thickness / 2, thickness, thickness, c, a);
+    }
+  }
+  function poly(points, c, a = 255) {
+    const ys = points.filter((_, i) => i & 1), lo = Math.max(0, Math.floor(Math.min(...ys))), hi = Math.min(H - 1, Math.ceil(Math.max(...ys)));
+    for (let y = lo; y <= hi; y++) {
+      const xs = [];
+      for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2)
+        if ((points[i + 1] > y + .5) !== (points[j + 1] > y + .5))
+          xs.push(points[i] + (points[j] - points[i]) * (y + .5 - points[i + 1]) / (points[j + 1] - points[i + 1]));
+      xs.sort((a, b) => a - b);
+      for (let i = 0; i < xs.length; i += 2) rect(xs[i], y, xs[i + 1] - xs[i], 1, c, a);
+    }
+  }
+  function disc(cx, cy, r, c, a = 255) {
+    for (let y = -r; y <= r; y++) {
+      const half = Math.sqrt(Math.max(0, r * r - y * y));
+      rect(cx - half, cy + y, half * 2 + 1, 1, c, a);
+    }
+  }
+  function ring(cx, cy, outer, inner, c, a = 255) {
+    for (let y = -outer; y <= outer; y++) for (let x = -outer; x <= outer; x++) {
+      const d = x * x + y * y;
+      if (d <= outer * outer && d >= inner * inner) pixel(cx + x, cy + y, c, a);
+    }
+  }
+  function hash(x, y, s = 0) {
+    let n = Math.imul(x + 613, 374761393) ^ Math.imul(y + 947 + s * 17, 668265263);
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return (n ^ (n >>> 16)) >>> 0;
+  }
+  function pointed(x, bottom, w, h, c, a = 255) {
+    const top = bottom - h, cx = x + w / 2;
+    poly([x, bottom, x, top + 27, cx, top, x + w, top + 27, x + w, bottom], c, a);
+  }
+  function narrowWindow(x, bottom, w, h, glow = false, a = 215) {
+    pointed(x - 2, bottom + 2, w + 4, h + 5, ink.opening, 230);
+    pointed(x, bottom, w, h, ink.lip, a);
+    pointed(x + 3, bottom - 3, w - 6, h - 7, ink.wallLight, a);
+    pointed(x + 6, bottom - 5, w - 12, h - 13, glow ? ink.glass : ink.opening, a);
+    const cx = x + w / 2, top = bottom - h;
+    line(cx, top + 12, cx, bottom - 5, ink.wallLight, a, 2);
+    line(x + 6, bottom - h * .42, x + w - 6, bottom - h * .42, ink.wallLight, a, 2);
+    line(x + 6, bottom - h * .72, x + w - 6, bottom - h * .72, ink.wallLight, a, 2);
+    rect(x - 3, bottom - 1, w + 6, 4, ink.wallLight, a);
+    rect(x - 3, bottom - 2, w + 6, 1, ink.lip, a);
+    if (glow) {
+      for (let yy = top + 28; yy < bottom - 10; yy += 13) {
+        rect(x + 7, yy, 3, 5, yy % 2 ? ink.glassLight : ink.glass, 210);
+        rect(x + w - 11, yy + 4, 3, 5, ink.glassLight, 195);
+        pixel(x + 11, yy + 3, ink.glint, 165);
+      }
+    }
+  }
+  function clearArch(x, bottom, w, h) {
+    pointed(x + 7, bottom + 4, w - 14, h - 11, 0, 0);
+    const top = bottom - h, cx = x + w / 2;
+    // A second, darker arch recedes behind the cut-out.
+    pointed(x + 13, bottom + 2, w - 26, h - 26, ink.far, 68);
+    line(x + 3, bottom, x + 3, top + 28, ink.opening, 210, 8);
+    line(x + 8, bottom, x + 8, top + 30, ink.wallLight, 225, 5);
+    line(x + w - 4, bottom, x + w - 4, top + 28, ink.opening, 210, 8);
+    line(x + w - 8, bottom, x + w - 8, top + 30, ink.wallLight, 225, 5);
+    line(x + 3, top + 28, cx, top + 2, ink.opening, 230, 11);
+    line(cx, top + 2, x + w - 4, top + 28, ink.opening, 230, 11);
+    line(x + 3, top + 26, cx, top + 1, ink.lip, 235, 5);
+    line(cx, top + 1, x + w - 4, top + 26, ink.lip, 235, 5);
+    line(x + 11, top + 31, cx, top + 12, ink.wallLight, 225, 2);
+    line(cx, top + 12, x + w - 11, top + 31, ink.wallLight, 225, 2);
+    for (let i = 1; i < 7; i++) {
+      const t = i / 7, xx = x + 3 + (cx - x - 3) * t, yy = top + 28 + (top + 2 - top - 28) * t;
+      line(xx - 3, yy + 3, xx + 2, yy + 7, ink.opening, 210, 2);
+      const mirror = x + w - (xx - x);
+      line(mirror + 3, yy + 3, mirror - 2, yy + 7, ink.opening, 210, 2);
+    }
+  }
+  function farSpire(x, top, w) {
+    rect(x, top + 29, w, H - top, ink.far, 105);
+    poly([x - 4, top + 30, x + w / 2, top, x + w + 4, top + 30], ink.far, 112);
+    rect(x + w / 2 - 1, top - 13, 3, 15, ink.farEdge, 120);
+    rect(x + w / 2 - 4, top + 45, 8, 21, ink.opening, 80);
+    line(x - 1, top + 35, x + w + 1, top + 35, ink.farEdge, 118, 2);
+  }
+  function backSilhouette() {
+    for (const [x, y, w] of [[-12, 173, 34], [62, 210, 32], [128, 165, 35], [192, 198, 38], [292, 142, 39], [503, 196, 29], [675, 157, 37], [769, 181, 34], [876, 132, 43], [948, 171, 35]]) farSpire(x, y, w);
+    poly([0, H, 0, 311, 57, 304, 85, 323, 141, 293, 203, 300, 245, 288, 284, 298, 328, 281, 370, 296, 430, 284, 500, 308, 552, 291, 610, 315, 666, 299, 716, 320, 760, 292, 817, 307, 870, 278, 924, 294, 960, 276, 960, H], ink.far, 105);
+    for (let x = 22; x < W; x += 37) {
+      const y = 310 + hash(x, 0, 1) % 35;
+      pointed(x, y + 35, 14, 27, ink.opening, 72);
+    }
+  }
+  function mainFacade() {
+    // Broken nave wall; the negative spaces of the arches still show the sky.
+    poly([0, H, 0, 249, 28, 238, 33, 221, 49, 227, 60, 197, 78, 210, 91, 193, 102, 202,
+      131, 182, 158, 190, 174, 165, 192, 177, 209, 151, 237, 160, 246, 139, 262, 145,
+      279, 112, 308, 125, 343, 111, 357, 124, 383, 107, 404, 133, 434, 121, 450, 147,
+      479, 151, 496, 179, 525, 180, 543, 204, 560, 206, 560, H], ink.wall, 230);
+    // Gaps between tall ribs are not gameplay platforms.
+    for (const [x, w, h] of [[22, 84, 183], [119, 91, 204], [224, 87, 211], [326, 88, 197], [430, 88, 168]])
+      clearArch(x, 443, w, h);
+    for (const x of [13, 110, 216, 318, 421, 524]) {
+      rect(x - 2, 228, 13, H - 228, ink.opening, 228);
+      rect(x, 227, 10, H - 227, ink.wallLight, 234);
+      rect(x + 2, 226, 3, H - 226, ink.lip, 195);
+      rect(x + 7, 231, 2, H - 231, ink.opening, 175);
+      for (let y = 258; y < H; y += 39) {
+        rect(x - 4, y, 18, 5, ink.opening, 200);
+        rect(x - 5, y - 2, 18, 3, ink.lip, 200);
+        rect(x - 2, y + 5, 14, 2, ink.wallLight, 230);
+      }
+      for (let y = 282; y < H; y += 29) {
+        rect(x + 1, y, 2, 18, ink.lip, 120);
+        rect(x + 5, y + 5, 1, 15, ink.opening, 160);
+      }
+    }
+    narrowWindow(183, 293, 27, 86, true, 200);
+    narrowWindow(459, 297, 29, 92, true, 200);
+    // Flying ribs and broken jagged roof line.
+    line(15, 215, 111, 149, ink.wallLight, 195, 5);
+    line(111, 149, 213, 169, ink.wallLight, 195, 4);
+    line(213, 169, 310, 116, ink.wallLight, 205, 5);
+    line(310, 116, 432, 133, ink.wallLight, 205, 4);
+    line(432, 133, 560, 205, ink.wallLight, 175, 4);
+    for (const [x, y] of [[27, 203], [130, 182], [236, 153], [353, 116], [474, 151]]) {
+      rect(x, y - 19, 5, 23, ink.wallLight, 195);
+      poly([x - 2, y - 18, x + 2, y - 31, x + 7, y - 18], ink.lip, 160);
+    }
+  }
+  function roseWindow() {
+    const cx = 344, cy = 186, outer = 57;
+    disc(cx, cy, outer, ink.wallLight, 230);
+    disc(cx, cy, outer - 7, ink.opening, 235);
+    disc(cx, cy, outer - 14, ink.glass, 211);
+    const panes = [0x553962, 0x724b80, 0x8a6394, 0x6b4b76, 0xa17ba9];
+    for (let dy = -42; dy <= 42; dy++) for (let dx = -42; dx <= 42; dx++) {
+      const d = Math.hypot(dx, dy);
+      if (d >= 42 || d < 8) continue;
+      const angle = (Math.atan2(dy, dx) + Math.PI * 2) % (Math.PI * 2);
+      const sector = Math.floor(angle / (Math.PI / 8));
+      const shade = panes[(sector + (d > 27 ? 2 : 0)) % panes.length];
+      pixel(cx + dx, cy + dy, shade, 205);
+      if (hash(cx + dx, cy + dy, 16) % 89 === 0) pixel(cx + dx, cy + dy, ink.glint, 185);
+    }
+    for (let i = 0; i < 16; i++) {
+      const angle = i * Math.PI / 8;
+      const x = cx + Math.cos(angle) * (outer - 9), y = cy + Math.sin(angle) * (outer - 9);
+      line(cx, cy, x, y, ink.wallLight, 235, i % 2 ? 2 : 3);
+      if (i % 2 === 0) {
+        const x2 = cx + Math.cos(angle + Math.PI / 16) * 32;
+        const y2 = cy + Math.sin(angle + Math.PI / 16) * 32;
+        rect(x2 - 2, y2 - 2, 5, 5, ink.glassLight, 135);
+      }
+    }
+    ring(cx, cy, 25, 21, ink.wallLight, 230);
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4;
+      ring(Math.round(cx + Math.cos(a) * 32), Math.round(cy + Math.sin(a) * 32), 8, 5, ink.wallLight, 225);
+    }
+    ring(cx, cy, 55, 50, ink.lip, 225);
+    ring(cx, cy, 59, 57, ink.opening, 210);
+    disc(cx, cy, 7, ink.glassLight, 205);
+    disc(cx, cy, 3, ink.glint, 180);
+    // Lost masonry along the upper right rim.
+    poly([380, 135, 408, 125, 415, 149, 394, 146], 0, 0);
+    rect(402, 151, 9, 5, ink.wallLight, 175);
+    line(319, 204, 342, 185, ink.opening, 190, 2);
+    line(342, 185, 365, 199, ink.opening, 190, 2);
+    line(365, 199, 377, 218, ink.opening, 190, 2);
+  }
+  function rightRuins() {
+    poly([686, H, 686, 292, 699, 290, 706, 264, 721, 273, 739, 246, 751, 257,
+      769, 213, 791, 232, 808, 203, 827, 217, 843, 184, 860, 199, 887, 171,
+      904, 184, 925, 159, 945, 170, 960, 152, 960, H], ink.wall, 218);
+    for (const [x, bottom, w, h] of [[709, 410, 40, 113], [770, 408, 39, 132], [832, 407, 41, 154], [895, 406, 42, 168]])
+      narrowWindow(x, bottom, w, h, x === 832 || x === 895, 190);
+    for (const x of [688, 752, 813, 878, 943]) {
+      rect(x, 254, 10, H - 254, ink.wallLight, 214);
+      for (let y = 284; y < H; y += 45) rect(x - 3, y, 17, 4, ink.lip, 130);
+    }
+    line(688, 293, 761, 237, ink.lip, 170, 4);
+    line(761, 237, 842, 194, ink.lip, 170, 4);
+    line(842, 194, 960, 154, ink.lip, 170, 4);
+    for (const [x, y] of [[735, 247], [793, 209], [861, 185], [922, 163]]) {
+      rect(x, y - 22, 5, 25, ink.wallLight, 195);
+      poly([x - 2, y - 21, x + 2, y - 36, x + 7, y - 21], ink.lip, 175);
+    }
+  }
+  function fracturedSpan() {
+    // A collapsed roof rib crosses the empty nave without forming a floor.
+    line(554, 207, 592, 197, ink.opening, 180, 12);
+    line(554, 202, 592, 192, ink.lip, 211, 4);
+    line(592, 197, 621, 216, ink.opening, 197, 11);
+    line(592, 191, 621, 209, ink.wallLight, 225, 4);
+    poly([617, 205, 635, 210, 630, 227, 620, 224], ink.wallLight, 205);
+    rect(626, 227, 5, 4, ink.lip, 170);
+    line(686, 291, 652, 275, ink.opening, 190, 11);
+    line(686, 285, 652, 270, ink.wallLight, 211, 4);
+    poly([645, 263, 655, 268, 658, 279, 642, 278], ink.wall, 205);
+    // A surviving narrow buttress is partly lost in the distance haze.
+    poly([606, H, 606, 324, 613, 311, 621, 316, 626, 296, 635, 305, 634, H], ink.far, 130);
+    rect(611, 331, 6, H - 331, ink.farEdge, 115);
+    for (let y = 342; y < H; y += 27) rect(603, y, 33, 3, ink.farEdge, 115);
+    for (const [x, y] of [[633, 236], [641, 245], [653, 284], [618, 296]]) {
+      rect(x, y, 4, 3, ink.wallLight, 162);
+      pixel(x + 5, y + 4, ink.lip, 122);
+    }
+  }
+  function interiorDepth() {
+    const opening = new Uint8Array(alpha.length);
+    for (let i = 0; i < alpha.length; i++) if (alpha[i] < 95) opening[i] = 1;
+    function openPixel(x, y, c, a) {
+      x = Math.round(x); y = Math.round(y);
+      if (x < 0 || x >= W || y < 0 || y >= H) return;
+      if (opening[y * W + x]) pixel(x, y, c, a);
+    }
+    function openLine(x, y, X, Y, c, a, width = 1) {
+      const n = Math.max(1, Math.ceil(Math.max(Math.abs(X - x), Math.abs(Y - y))));
+      for (let i = 0; i <= n; i++) for (let offset = 0; offset < width; offset++)
+        openPixel(x + (X - x) * i / n + offset, y + (Y - y) * i / n, c, a);
+    }
+    const bays = [[22, 84], [119, 91], [224, 87], [326, 88], [430, 88]];
+    for (let k = 0; k < bays.length; k++) {
+      const [x, w] = bays[k], cx = x + w / 2, top = 329 + (k % 2) * 13;
+      for (let yy = top + 30; yy < H; yy++) for (let xx = x + 13; xx < x + w - 13; xx++) {
+        const grain = hash(xx >> 2, yy >> 2, 120 + k) % 7;
+        openPixel(xx, yy, grain === 0 ? ink.farEdge : ink.far, grain === 0 ? 112 : 106);
+      }
+      for (let yy = top + 42; yy < H; yy += 17) for (let xx = x + 15; xx < x + w - 13; xx += 18)
+        for (let d = 0; d < 12; d++) openPixel(xx + d, yy, ink.farEdge, 93);
+      openLine(x + 22, H, x + 22, top + 18, ink.far, 142, 5);
+      openLine(x + w - 24, H, x + w - 24, top + 18, ink.far, 142, 5);
+      openLine(x + 22, top + 18, cx, top, ink.farEdge, 147, 3);
+      openLine(cx, top, x + w - 24, top + 18, ink.farEdge, 147, 3);
+      openLine(x + 25, top + 20, cx, top + 7, ink.far, 130, 2);
+      openLine(cx, top + 7, x + w - 27, top + 20, ink.far, 130, 2);
+      for (let yy = top + 25; yy < H; yy += 37) {
+        openLine(x + 18, yy, x + 27, yy, ink.farEdge, 105, 2);
+        openLine(x + w - 28, yy, x + w - 19, yy, ink.farEdge, 105, 2);
+      }
+      // Glimpses of a second gallery through the ruined opening.
+      if (k === 1 || k === 3) {
+        for (let yy = top + 24; yy < top + 91; yy++) for (let xx = cx - 8; xx <= cx + 8; xx++)
+          if (yy > top + 25 + Math.abs(xx - cx) * 1.3) openPixel(xx, yy, ink.glass, 137);
+        openLine(cx - 9, top + 38, cx, top + 20, ink.farEdge, 168, 2);
+        openLine(cx, top + 20, cx + 9, top + 38, ink.farEdge, 168, 2);
+        openLine(cx - 9, top + 38, cx - 9, top + 93, ink.farEdge, 168, 2);
+        openLine(cx + 9, top + 38, cx + 9, top + 93, ink.farEdge, 168, 2);
+        openLine(cx, top + 21, cx, top + 91, ink.farEdge, 165, 2);
+        openLine(cx - 8, top + 59, cx + 8, top + 59, ink.farEdge, 158, 2);
+        openPixel(cx + 4, top + 47, ink.glassLight, 172);
+      }
+    }
+  }
+  function roofDamage() {
+    for (const shape of [
+      [69, 181, 76, 176, 82, 184, 79, 197, 69, 197],
+      [180, 155, 189, 150, 197, 158, 194, 169, 181, 166],
+      [446, 137, 457, 133, 466, 145, 459, 155, 446, 150],
+      [917, 163, 929, 154, 938, 162, 932, 174, 917, 174],
+    ]) poly(shape, 0, 0);
+    for (const [x, y] of [[65, 200], [80, 187], [184, 174], [195, 159], [449, 158], [465, 146], [915, 178], [941, 162]]) {
+      rect(x, y, 7, 4, ink.wallLight, 190);
+      rect(x + 2, y - 2, 3, 2, ink.lip, 177);
+      pixel(x + 10, y + 5, ink.wallLight, 129);
+    }
+    for (const [x, y] of [[47, 221], [253, 153], [477, 174], [884, 180]]) {
+      line(x, y, x + 14, y + 12, ink.opening, 180, 2);
+      line(x + 14, y + 12, x + 10, y + 26, ink.opening, 160, 2);
+    }
+  }
+  function ruinAccents() {
+    // The side windows catch a little of the purple light from the rose.
+    narrowWindow(258, 257, 19, 91, true, 216);
+    narrowWindow(496, 284, 17, 65, false, 197);
+    // One bay has fallen inward. These fragments sit behind the playfield.
+    poly([342, 451, 355, 422, 366, 430, 382, 404, 390, 415, 403, 397, 417, 437, 417, H, 342, H], ink.far, 134);
+    line(356, 421, 369, 432, ink.wallLight, 154, 3);
+    line(382, 404, 391, 417, ink.lip, 145, 2);
+    for (const [x, y, w, h] of [[345, 441, 13, 9], [376, 427, 16, 7], [398, 419, 12, 9], [405, 449, 17, 11]]) {
+      poly([x, y + h, x + 2, y + 2, x + w - 4, y, x + w, y + h - 3, x + w - 1, y + h], ink.wallLight, 166);
+      line(x + 3, y + 3, x + w - 5, y + 2, ink.lip, 118);
+    }
+    // Thin roots and dead vines break up the straight geometry.
+    for (const [x, y, length, bend] of [[82, 193, 59, -13], [239, 149, 47, 10], [455, 149, 65, -15], [713, 270, 41, 13], [875, 180, 55, -11]]) {
+      line(x, y, x + bend * .3, y + length * .35, ink.opening, 158, 2);
+      line(x + bend * .3, y + length * .35, x + bend, y + length, ink.opening, 158, 2);
+      for (let i = 1; i < 5; i++) {
+        const xx = x + bend * i / 5, yy = y + length * i / 5;
+        line(xx, yy, xx + (i % 2 ? -7 : 7), yy + 8, ink.farEdge, 112);
+      }
+    }
+    for (const [x, y] of [[123, 186], [275, 129], [478, 160], [840, 191], [930, 162]]) {
+      rect(x - 5, y - 2, 12, 3, ink.lip, 175);
+      poly([x - 3, y - 2, x + 1, y - 11, x + 5, y - 2], ink.wallLight, 190);
+      pixel(x + 1, y - 6, ink.glint, 90);
+    }
+  }
+  function sconces() {
+    for (const [x, y] of [[112, 286], [524, 304], [691, 321], [943, 295]]) {
+      for (let dy = -18; dy <= 18; dy += 2) for (let dx = -18; dx <= 18; dx += 2) {
+        const d = Math.hypot(dx, dy), strength = clamp((18 - d) / 18) * .24;
+        if (strength > 0) rect(x + dx, y + dy, 2, 2, 0xb88283, Math.round(strength * 255));
+      }
+      rect(x - 3, y + 4, 7, 2, ink.lip, 225);
+      rect(x - 1, y + 6, 3, 7, ink.opening, 210);
+      poly([x, y - 9, x - 3, y + 1, x, y + 5, x + 3, y + 1], 0xd3a589, 245);
+      rect(x, y - 2, 2, 5, 0xf2d0a2, 240);
+    }
+  }
+  function masonry() {
+    // Mortar stays inside surviving stone, so the open arches remain open sky.
+    const wallMask = new Uint8Array(alpha.length);
+    for (let i = 0; i < alpha.length; i++) if (color[i] === ink.wall && alpha[i] >= 185) wallMask[i] = 1;
+    function mark(x, y, c, a) {
+      x = Math.round(x); y = Math.round(y);
+      if (x < 0 || x >= W || y < 0 || y >= H) return;
+      const at = y * W + x;
+      if (wallMask[at]) pixel(x, y, c, a);
+    }
+    const mortar = mix(ink.wall, ink.wallLight, .38);
+    for (let y = 177, row = 0; y < H; y += 14, row++) {
+      for (let x = (row & 1) * 13; x < W; x += 27) {
+        const tone = hash(x, y, 96) % 5;
+        if (tone < 4) {
+          const face = mix(ink.wall, ink.wallLight, .12 + tone * .075);
+          for (let dy = 2; dy < 12; dy++) for (let dx = 1; dx < 21; dx++)
+            if (hash(x + dx, y + dy, 108) % 41 !== 0) mark(x + dx, y + dy, face, 225);
+        }
+        for (let dx = 0; dx < 21; dx++) mark(x + dx, y, mortar, 198);
+        for (let dy = 2; dy < 12; dy++) mark(x + 22, y + dy, ink.opening, 160);
+        if (tone < 3) for (let dx = 2; dx < 19; dx++) mark(x + dx, y + 2, ink.lip, 102);
+        if (tone === 2) for (let dx = 2; dx < 19; dx++) mark(x + dx, y + 11, ink.opening, 115);
+      }
+    }
+    // Broken stone highlights are sparse so the architecture reads as a distant layer.
+    for (let i = 0; i < 280; i++) {
+      const x = hash(i, 11, 5) % W, y = 170 + hash(i, 19, 8) % (H - 170), at = y * W + x;
+      if (!alpha[at] || alpha[at] < 150 || hash(i, 28, 4) % 4 === 0) continue;
+      rect(x, y, 3 + hash(i, 34, 3) % 6, 1, ink.wallLight, 105);
+      if (hash(i, 71, 7) % 5 === 0) line(x + 4, y + 1, x + 1, y + 8, ink.opening, 150);
+    }
+    for (const [x, y, end] of [[79, 190, 275], [249, 143, 214], [544, 204, 289], [838, 190, 258]]) {
+      for (let yy = y; yy < end; yy += 7) {
+        rect(x, yy, 2, 3, ink.opening, 175);
+        rect(x + 1, yy + 3, 2, 3, ink.wallLight, 145);
+      }
+      rect(x - 3, end - 1, 8, 3, ink.wallLight, 162);
+    }
+  }
+  function render() {
+    color.fill(0); alpha.fill(0);
+    backSilhouette(); mainFacade(); roseWindow(); rightRuins(); fracturedSpan(); masonry(); interiorDepth(); roofDamage(); ruinAccents(); sconces();
+    return { width: W, height: H, color, alpha };
+  }
+  function compose(skyPixels) {
+    const out = skyPixels.slice();
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (alpha[i]) out[i] = mix(out[i], color[i], alpha[i] / 255);
+      // The lower masonry disappears into the purple distance fog.
+      const haze = clamp((y - 300) / 195) * (.07 + (hash(x >> 3, y >> 3, 71) % 5) * .009);
+      if (haze > 0) out[i] = mix(out[i], 0x675a76, haze);
+    }
+    return { width: W, height: H, pixels: out };
+  }
+  globalThis.CathedralArchitecture = { render, compose };
+})();
+
+// Foreground collision surfaces for the cathedral run demonstration.
+(() => {
+  const WIDTH = 1600, HEIGHT = 320, VIEW_W = 480, VIEW_H = 320;
+  const ground = [
+    { x: 0, y: 282, w: 210 }, { x: 250, y: 280, w: 245 },
+    { x: 520, y: 286, w: 215 }, { x: 765, y: 282, w: 205 },
+    { x: 1010, y: 270, w: 215 }, { x: 1260, y: 282, w: 340 },
+  ];
+  const shelves = [
+    { x: 174, y: 244, w: 82 }, { x: 330, y: 216, w: 130 },
+    { x: 612, y: 238, w: 125 }, { x: 742, y: 205, w: 87 },
+    { x: 900, y: 223, w: 136 }, { x: 1106, y: 200, w: 124 },
+    { x: 1295, y: 224, w: 159 },
+  ];
+  const solids = [...ground, ...shelves];
+  const route = [
+    { x: 40, y: 282, kind: 'walk' }, { x: 155, y: 282, kind: 'jump', arc: 30 },
+    { x: 220, y: 244, kind: 'walk' }, { x: 243, y: 244, kind: 'jump', arc: 39 },
+    { x: 365, y: 216, kind: 'walk' }, { x: 435, y: 216, kind: 'jump', arc: 30 },
+    { x: 550, y: 286, kind: 'walk' }, { x: 585, y: 286, kind: 'jump', arc: 39 },
+    { x: 663, y: 238, kind: 'walk' }, { x: 712, y: 238, kind: 'jump', arc: 38 },
+    { x: 770, y: 205, kind: 'walk' }, { x: 812, y: 205, kind: 'jump', arc: 35 },
+    { x: 926, y: 223, kind: 'walk' }, { x: 1000, y: 223, kind: 'jump', arc: 35 },
+    { x: 1133, y: 200, kind: 'walk' }, { x: 1202, y: 200, kind: 'jump', arc: 35 },
+    { x: 1320, y: 224, kind: 'walk' }, { x: 1417, y: 224, kind: 'jump', arc: 25 },
+    { x: 1510, y: 282, kind: 'walk' }, { x: 1550, y: 282, kind: 'end' },
+  ];
+  const lengths = [], speed = 145;
+  let duration = 0;
+  for (let i = 0; i < route.length - 1; i++) {
+    const a = route[i], b = route[i + 1];
+    const seconds = Math.max(.25, (b.x - a.x) / speed);
+    lengths.push(seconds); duration += seconds;
+  }
+  function autoPose(time) {
+    let t = ((time % duration) + duration) % duration;
+    for (let i = 0; i < lengths.length; i++) {
+      if (t <= lengths[i] || i === lengths.length - 1) {
+        const a = route[i], b = route[i + 1], u = Math.min(1, t / lengths[i]);
+        const jumping = a.kind === 'jump';
+        return {
+          x: a.x + (b.x - a.x) * u,
+          y: a.y + (b.y - a.y) * u - (jumping ? Math.sin(Math.PI * u) * a.arc : 0),
+          jumping,
+        };
+      }
+      t -= lengths[i];
+    }
+    return { x: route[0].x, y: route[0].y, jumping: false };
+  }
+  function hash(x, y, seed = 0) {
+    let n = Math.imul(x + 451, 374761393) ^ Math.imul(y + 973 + seed * 31, 668265263);
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return (n ^ (n >>> 16)) >>> 0;
+  }
+  function render() {
+    const pixels = new Uint32Array(WIDTH * HEIGHT), alpha = new Uint8Array(WIDTH * HEIGHT);
+    function pixel(x, y, c, a = 255) {
+      x = Math.round(x); y = Math.round(y);
+      if (x < 0 || x >= WIDTH || y < 0 || y >= HEIGHT) return;
+      const i = y * WIDTH + x; pixels[i] = c; alpha[i] = a;
+    }
+    function rect(x, y, w, h, c, a = 255) {
+      const x0 = Math.max(0, Math.round(x)), x1 = Math.min(WIDTH, Math.round(x + w));
+      const y0 = Math.max(0, Math.round(y)), y1 = Math.min(HEIGHT, Math.round(y + h));
+      for (let yy = y0; yy < y1; yy++) for (let xx = x0; xx < x1; xx++) pixel(xx, yy, c, a);
+    }
+    function line(x, y, X, Y, c, a = 255) {
+      const n = Math.max(1, Math.ceil(Math.max(Math.abs(X - x), Math.abs(Y - y))));
+      for (let i = 0; i <= n; i++) pixel(x + (X - x) * i / n, y + (Y - y) * i / n, c, a);
+    }
+    function poly(points, c, a = 255) {
+      const ys = points.filter((_, i) => i & 1);
+      for (let y = Math.max(0, Math.floor(Math.min(...ys))); y <= Math.min(HEIGHT - 1, Math.ceil(Math.max(...ys))); y++) {
+        const xs = [];
+        for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2)
+          if ((points[i + 1] > y + .5) !== (points[j + 1] > y + .5))
+            xs.push(points[i] + (points[j] - points[i]) * (y + .5 - points[i + 1]) / (points[j + 1] - points[i + 1]));
+        xs.sort((a, b) => a - b);
+        for (let i = 0; i < xs.length; i += 2) rect(xs[i], y, xs[i + 1] - xs[i], 1, c, a);
+      }
+    }
+    function brickwork(x, y, w, h, seed) {
+      rect(x, y, w, h, 0x30293a);
+      let row = 0;
+      for (let yy = y + 2; yy < y + h; yy += 9, row++) {
+        let xx = x - 11 + (row & 1 ? 13 : 0);
+        while (xx < x + w) {
+          const bw = 20 + hash(xx, yy, seed) % 13;
+          const left = Math.max(x + 1, xx), right = Math.min(x + w - 1, xx + bw - 2);
+          if (right > left) {
+            const tone = [0x393142, 0x403647, 0x352d3e, 0x3b3244][hash(xx, yy, seed + 3) % 4];
+            rect(left, yy, right - left, 7, tone);
+            rect(left + 2, yy, Math.max(0, right - left - 5), 1, 0x574b60, 150);
+            rect(left, yy + 7, right - left + 1, 1, 0x211b2b);
+            rect(right, yy + 1, 1, 6, 0x211b2b);
+            const grain = hash(xx, yy, seed + 8);
+            if (grain % 3 === 0) rect(left + 5, yy + 3, 3, 1, 0x5d5165, 135);
+            if (grain % 5 === 0) {
+              line(right - 5, yy + 2, right - 8, yy + 4, 0x211b2a, 185);
+              pixel(right - 9, yy + 5, 0x211b2a, 185);
+            }
+            if (grain % 7 === 0) rect(left + 2, yy + 5, 5, 1, 0x251e30);
+          }
+          xx += bw;
+        }
+      }
+    }
+    function stoneTop(x, y, w, seed) {
+      rect(x, y + 1, w, 4, 0x66596e);
+      let tx = x;
+      while (tx < x + w) {
+        const width = Math.min(x + w - tx, 13 + hash(tx, y, seed) % 11);
+        const chip = hash(tx, y, seed + 7);
+        const tone = [0x807286, 0x897b90, 0x796d82][chip % 3];
+        rect(tx + 1, y, Math.max(1, width - 2), 3, tone);
+        rect(tx + 2, y - 1, Math.max(1, width - 5), 1, 0x9e91a4, 220);
+        if (chip % 4 === 0) rect(tx + 2, y - 1, 3, 1, 0x5f5368);
+        if (chip % 5 === 0) rect(tx + width - 5, y, 2, 1, 0x4a4056);
+        rect(tx + width - 1, y + 1, 1, 4, 0x2b2437);
+        if (width > 15 && chip % 3 === 0) pixel(tx + 8, y + 2, 0xb2a5b4, 180);
+        tx += width;
+      }
+      rect(x, y + 5, w, 1, 0x3e354a);
+    }
+    for (const { x, y, w } of ground) {
+      rect(x, y + 4, w, HEIGHT - y, 0x201b29);
+      rect(x + 2, y + 8, w - 4, HEIGHT - y - 8, 0x292232);
+      brickwork(x + 2, y + 8, w - 4, 12, 42);
+      rect(x + 2, y + 20, w - 4, 2, 0x493d52);
+      rect(x + 2, y + 22, w - 4, 2, 0x17121f);
+      for (let ax = x + 11; ax < x + w - 18; ax += 31 + hash(ax, y, 45) % 10) {
+        const aw = 17 + hash(ax, y, 46) % 6;
+        const ah = 8 + hash(ax, y, 47) % 5;
+        const ay = y + 27;
+        rect(ax + 3, ay - 3, aw - 6, ah + 3, 0x16121f);
+        rect(ax + 1, ay - 1, aw - 2, ah + 1, 0x1c1726);
+        rect(ax, ay + 2, aw, Math.max(0, HEIGHT - ay - 2), 0x1d1828);
+        rect(ax, ay + 2, 2, Math.max(0, HEIGHT - ay - 2), 0x4c4055);
+        rect(ax + aw - 2, ay + 2, 2, Math.max(0, HEIGHT - ay - 2), 0x100e18);
+        rect(ax + 3, ay - 3, aw - 6, 1, 0x67586b, 160);
+        rect(ax + 1, ay - 1, 2, 3, 0x51445a);
+        rect(ax + aw - 3, ay - 1, 2, 3, 0x3d324c);
+        if (hash(ax, y, 48) % 3 === 0) {
+          line(ax + aw + 4, ay + 2, ax + aw + 1, ay + 5, 0x54475e, 170);
+          pixel(ax + aw, ay + 6, 0x54475e, 150);
+        }
+      }
+      stoneTop(x, y, w, 15);
+      rect(x, y + 6, w, 2, 0x211b2c);
+      rect(x, y + 6, 2, HEIGHT - y, 0x62546c, 180);
+      rect(x + w - 3, y + 6, 3, HEIGHT - y, 0x17131f, 235);
+      for (let yy = y + 11; yy < HEIGHT; yy += 13) {
+        if (hash(x, yy, 18) % 3 === 0) rect(x + 2, yy, 3, 2, 0x221b2d);
+        if (hash(x + w, yy, 18) % 3 === 0) rect(x + w - 5, yy, 2, 3, 0x4c4055);
+      }
+    }
+    for (const { x, y, w } of shelves) {
+      poly([x, y + 5, x + 3, y + 3, x + w - 4, y + 3, x + w, y + 6,
+        x + w - 2, y + 12, x + w - 8, y + 15, x + 8, y + 15, x + 2, y + 12], 0x211a2c);
+      rect(x + 3, y + 5, w - 6, 8, 0x473c51);
+      for (let xx = x + 5; xx < x + w - 4;) {
+        const width = Math.min(16 + hash(xx, y, 9) % 12, x + w - 4 - xx);
+        const tone = hash(xx, y, 11) % 2 ? 0x51455b : 0x493e53;
+        rect(xx + 1, y + 6, Math.max(1, width - 2), 5, tone);
+        rect(xx + width - 1, y + 6, 1, 6, 0x2b2437);
+        if (hash(xx, y, 13) % 3 === 0) rect(xx + 4, y + 8, 4, 1, 0x706176, 135);
+        if (hash(xx, y, 17) % 4 === 0) line(xx + width - 5, y + 7, xx + width - 8, y + 10, 0x2c2438);
+        xx += width;
+      }
+      stoneTop(x, y, w, 33);
+      rect(x + 5, y + 12, w - 10, 1, 0x695a70, 185);
+      rect(x + 8, y + 14, w - 16, 2, 0x1d1728);
+      // Narrow corbels leave the open space beneath each ledge visible.
+      for (const bx of [x + 16, x + w - 23]) {
+        rect(bx, y + 15, 7, 3, 0x453a50);
+        rect(bx + 1, y + 18, 5, 3, 0x392f44);
+        rect(bx + 2, y + 21, 3, 3, 0x2d2539);
+        rect(bx, y + 16, 1, 4, 0x74657b, 155);
+      }
+      for (const cx of [x + 9, x + w - 11]) {
+        for (let yy = y + 16; yy < y + 28; yy += 4)
+          rect(cx + ((yy - y) / 4 & 1), yy, 1, 2, 0x716179, 150);
+      }
+    }
+    for (const [a, b] of [[210, 250], [495, 520], [735, 765], [970, 1010], [1225, 1260]]) {
+      rect(a + 2, 313, b - a - 4, 7, 0x241827, 230);
+      for (let xx = a + 8; xx < b - 5; xx += 10) poly([xx, 319, xx + 3, 306, xx + 6, 319], 0x4d3a50, 195);
+    }
+    return { width: WIDTH, height: HEIGHT, pixels, alpha };
+  }
+  globalThis.CathedralPlatforms = { WIDTH, HEIGHT, VIEW_W, VIEW_H, solids, ground, shelves, render, autoPose, duration };
+})();
+
+var PFX=(()=>{var Ut=Object.defineProperty;var So=Object.getOwnPropertyDescriptor;var Ho=Object.getOwnPropertyNames;var Lo=Object.prototype.hasOwnProperty;var _o=(o,t)=>{for(var n in t)Ut(o,n,{get:t[n],enumerable:!0})},Ko=(o,t,n,e)=>{if(t&&typeof t=="object"||typeof t=="function")for(let a of Ho(t))!Lo.call(o,a)&&a!==n&&Ut(o,a,{get:()=>t[a],enumerable:!(e=So(t,a))||e.enumerable});return o};var Qo=o=>Ko(Ut({},"__esModule",{value:!0}),o);var ln={};_o(ln,{STAND:()=>Nt,WEAPONS:()=>_t,posed:()=>Oo,posedParts:()=>Eo,shortfall:()=>jo,skeleton:()=>Po});var dn=Math.PI*2;var Yo=(o,t,n)=>255<<24|(n&255)<<16|(t&255)<<8|o&255;function S(o){if(typeof o=="number")return o;let t=o.replace("#","");t.length===3&&(t=t[0]+t[0]+t[1]+t[1]+t[2]+t[2]);let n=parseInt(t.slice(0,6),16);return Yo(n>>16&255,n>>8&255,n&255)}var Zo=o=>o.map(S);var Xo={fire:["#1f0b10","#4a1118","#8c1d1c","#cc3a1a","#f2701f","#ffae35","#ffe27a","#fff8d6"],ember:["#1a0a0e","#3d1012","#701a14","#a8301a","#e0561e","#ff8a2a","#ffc46a"],lava:["#14060a","#380a10","#6e1210","#ac2410","#e8501a","#ff8c2a","#ffd25a"],smoke:["#0e0c12","#1d1a22","#2e2a35","#433e4b","#5c5664","#7b7484","#a39cab"],dust:["#1c1610","#33281c","#4f3f2c","#6e5a40","#927a58","#b89f78","#dcc8a2"],ice:["#0c1430","#162c5c","#1f4f94","#2f7fcc","#58b4ec","#9bdcff","#d8f4ff","#ffffff"],water:["#081830","#0e2e5a","#14508c","#1c76bc","#36a2e0","#78ccf4","#c4ecff","#ffffff"],electric:["#0a0f2e","#172a78","#2550d0","#3f8cff","#7cc8ff","#c8f0ff","#ffffff"],volt:["#24160a","#5e3a0c","#a8680f","#e8a218","#ffd23c","#fff08a","#ffffff"],poison:["#0d1a0c","#173a14","#265e18","#3f8a1e","#6cb82a","#a8e04a","#e0ff8a"],holy:["#2a1c08","#5a3e10","#9a6c18","#d8a428","#ffd84a","#fff09a","#fffbe6","#ffffff"],heal:["#08201a","#0f3f2c","#17663e","#24924e","#3ec466","#7ee88a","#c8ffc4","#ffffff"],arcane:["#140a26","#2b1252","#481c88","#6b2cc0","#9a48ec","#c684ff","#ecc8ff","#ffffff"],shadow:["#050308","#0f0a18","#1c1230","#2c1a4a","#432468","#5e3290","#8048b8","#a970e0"],blood:["#14040a","#3a0a14","#6a101c","#a01824","#d42a30","#ff5a50","#ff9a8a"],earth:["#140e0a","#2a1e14","#47321e","#69492a","#8e6638","#b88a52","#dcb47c"],stone:["#0e0e12","#1c1c24","#2c2c38","#42424f","#5c5c6b","#7d7d8c","#a4a4b2","#d0d0da"],gold:["#1e1206","#4a2c08","#86520c","#c48412","#f0b424","#ffe066","#fff6c4","#ffffff"],leaf:["#0c1a0e","#163418","#225224","#357530","#4f9a3a","#7cc048","#b4e070","#e4ffb0"],wood:["#160c06","#2e1a0c","#4a2c14","#6a421e","#8e5c2c","#b47c40","#d8a464"],metal:["#0c0e14","#1c2230","#2e3648","#4a5468","#6e7a90","#9aa6ba","#d0d8e6","#ffffff"],bone:["#1a1814","#3a352c","#5e5648","#8a806c","#b8ad96","#e4dcc8","#fffaf0"],neon:["#1a0516","#3d0a33","#701560","#b0228f","#f53cd1","#ff86e6","#ffd2f6","#ffffff"],cyber:["#041418","#08303a","#0c5260","#108088","#18b4b0","#4ce8d8","#b4fff0","#ffffff"],matrix:["#020a04","#05200c","#0a3c16","#106624","#1a9a34","#3cd650","#a4ffa8","#e8ffe8"],candy:["#ff4a5a","#ff9a2a","#ffe03c","#5ad84a","#3cc8ff","#7a6cff","#f53cd1"],night:["#07060d","#0c0a18","#131026","#1b1734","#241f44","#2f2956"]},Mn=Object.fromEntries(Object.entries(Xo).map(([o,t])=>[o,Zo(t)])),wn=S("#ffffff"),Dn=S("#000000"),bn=S("#0b0a10"),Fn=S("#f53cd1");var Mo=["....kkkkk...","..kkhhhhhk..",".khhhhhhhhk.",".khhhhhhhhhk",".khhssssshhk",".khsessesshk",".khsessesshk","..ksssssssk.","...kkSSSkk..","..kttttttk..",".kttTttTttk.",".ksttTTttsk.",".kstttttttk.","..kbbbbbbk..","..kppkkppk..","..kppk.kppk.","..kppk.kppk.","..koook.kook","..kkkkk.kkkk"],Vo={k:"#17121f",h:"#7a4128",s:"#f3c49d",S:"#c98b6c",e:"#17121f",t:"#5f6f94",T:"#46536f",b:"#8a5a32",p:"#38334a",o:"#6a4030",H:"#a35d34",w:"#ffffff",m:"#a3564a",g:"#e8c060",L:"#7f90b6",O:"#8f5a3f",P:"#4b4560",c:"#f53cd1",C:"#ff8fe6",D:"#a31f8a"},St={k:"#0e0c14",A:"#e4e6ec",B:"#b6b9c3",C:"#868995",D:"#5c5e6a",E:"#6e707c",F:"#4b4d58",G:"#34353f",J:"#2a2b33",m:"#f53cd1"},wo=["...........kkk..........","..........kAABk.........",".........kAAABJk........",".........kABBJJk........",".........kBBBJCDk.......",".........kBCJDDDk.......",".........kkJJJDk........",".......kkkkABBJCkk......","......kAABCJBCCCkDk.....","......kABBCJCCCmDkDk....","......kBBCDDJCDDDkDk....","......kABCDJDDDDDkk.....",".....kAABDkDDDDJkk......",".....kABCDkDDJJGkk......",".....kABCkJJJGGGkk......","....kJJCDkFFFGGGk.......","....kAJJDkJJJGGGk.......","....kJCJJkABBJGGk.......",".....kJCCkBBCDJJJk......",".....kCCCJBBCDJJDk......",".....kCCCDJCCDkJDDk.....","......kCDDJBCDkDDDk.....",".......kDJJJCDkDDDkk....",".......kJBCJCDkDDDkk....",".......kBDJBCDkCDDkk....","........kJJBCDkCDDk.....","........kBBBCDkCCDDk....","........kBBBCDkCCDDk....",".........kBBCDkJDDDk....","........kBJJJJkCJJJk....","........kBBCCDkCCDDk....","........kBBCDDkCDDk.....","........kBBCDkCCDDk.....","........kBCCDkCCDDk.....","........kBCDDkCDDDk.....",".......kJBCJkkkDJkkkk...",".......kAJJAAAAkCCCCCk..","........kkkkkkkkkkkkk..."];function uo(o,t=1){let n=o.length*t,e=o[0].length*t,a=new Uint8Array(e*n);return o.forEach((c,h)=>[...c].forEach((s,l)=>{if(s!==".")for(let k=0;k<t*t;k++)a[(h*t+(k/t|0))*e+l*t+k%t]=1})),{w:e,h:n,data:a}}var yn={1:uo(Mo,1),2:uo(wo,1)};function xo(o,t){let n=o[0].length,e=new Uint32Array(n*o.length);return o.forEach((a,c)=>[...a].forEach((h,s)=>e[c*n+s]=h==="."?0:S(t[h]))),e}var Nn={1:xo(Mo,Vo),2:xo(wo,St)};var q=Object.fromEntries(Object.entries(St).map(([o,t])=>[o,S(t)>>>0])),Ht=q.k,$o=q.J,To=q.m,tn=[q.A,q.B,q.C,q.D],on=[q.E,q.F,q.G,q.G],L=Math.PI/180,Do=24,nn=38,C=(o,t)=>[o[0]+t[0],o[1]+t[1],o[2]+t[2]],v=(o,t)=>[o[0]-t[0],o[1]-t[1],o[2]-t[2]],W=(o,t)=>[o[0]*t,o[1]*t,o[2]*t],Mt=(o,t)=>o[0]*t[0]+o[1]*t[1]+o[2]*t[2],wt=(o,t)=>[o[1]*t[2]-o[2]*t[1],o[2]*t[0]-o[0]*t[2],o[0]*t[1]-o[1]*t[0]],_=o=>Math.hypot(o[0],o[1],o[2]),R=o=>W(o,1/(_(o)||1e-6)),$=o=>{let t=Math.cos(o),n=Math.sin(o);return[t,0,n,0,1,0,-n,0,t]},pt=o=>{let t=Math.cos(o),n=Math.sin(o);return[t,-n,0,n,t,0,0,0,1]},nt=(o,t)=>{let n=new Array(9);for(let e=0;e<3;e++)for(let a=0;a<3;a++)n[e*3+a]=o[e*3]*t[a]+o[e*3+1]*t[3+a]+o[e*3+2]*t[6+a];return n},O=(o,t)=>[o[0]*t[0]+o[1]*t[1]+o[2]*t[2],o[3]*t[0]+o[4]*t[1]+o[5]*t[2],o[6]*t[0]+o[7]*t[1]+o[8]*t[2]],en=(o,t)=>[o[0]*t[0]+o[3]*t[1]+o[6]*t[2],o[1]*t[0]+o[4]*t[1]+o[7]*t[2],o[2]*t[0]+o[5]*t[1]+o[8]*t[2]],an=o=>Math.max(0,Math.min(1,o)),F={pelvis:19.7,spine1:2.8,spine2:4.6,shoulderUp:2.5,shoulderOut:5.9,neckUp:4,headUp:3.1,hipDown:1.1,hipOut:2.8,thigh:8.6,shin:8.3,upper:7.6,fore:7.4,turn:36*L},Nt={lean:0,crouch:0,yaw:0,fx:-3,fy:-15,bx:5,by:-15,ffx:-2,ffy:-4,fbx:3,fby:-4};function gt(o,t,n,e,a){let c=v(t,o),h=_(c),s=n+e-.02;h>s&&(c=W(c,s/h),h=s);let l=R(c),k=(n*n-e*e+h*h)/(2*h),u=Math.sqrt(Math.max(0,n*n-k*k)),d=v(a,W(l,Mt(a,l)));return d=_(d)<1e-4?R(wt(l,[0,0,1])):R(d),{joint:C(o,C(W(l,k),W(d,u))),end:C(o,c),u:l,v:d}}function V(o,t){return{t:o,R:t}}function X(o,t,n){let e=R(v(t,o)),a=v(n,W(e,Mt(n,e)));a=_(a)<1e-4?R(wt(e,[0,0,1])):R(a);let c=wt(e,a);return V(o,[e[0],a[0],c[0],e[1],a[1],c[1],e[2],a[2],c[2]])}var bo=o=>_t[o];function Et(o){var Xt,Vt,$t,Tt,to,oo,no,eo,ao,fo,so,co;let t={...Nt,...o},n=t.lean,e=t.weapon&&bo(t.weapon),a=t.offWeapon&&bo(t.offWeapon),c=(Xt=t.sa)!=null?Xt:0,h=(Vt=t.wl)!=null?Vt:1,s=Math.sqrt(Math.max(0,1-h*h))*(($t=t.wz)!=null?$t:1),l=[Math.cos(c)*h,-Math.sin(c)*h,s],k=[-Math.sin(c),-Math.cos(c),0],u=!!(t.two&&e),d=(Tt=t.fz)!=null?Tt:u?3:4.5,x=(t.fx-Nt.fx)/24,r=u?0:(t.bx-Nt.bx)/22,p=F.turn+(x>=0?-44*L*Math.min(1,x):28*L*Math.min(1,-x*1.8));p+=(r>0?34*L*Math.min(1,r):0)+((to=t.twist)!=null?to:0)*4*L,t.turn!==void 0&&(p=t.turn);let b=F.turn+(p-F.turn)*.45,m=Math.atan2(n,13),J=nt(pt(-m*.25),$(-b)),g=nt(pt(-m),$(-p)),j=[t.ffx,-t.ffy-1.8,(oo=t.fzz)!=null?oo:2.4],f=[t.fbx,-t.fby-1.8,(no=t.bzz)!=null?no:-2.4],w=[n*.2,F.pelvis-t.crouch,0],M=P=>C(w,O(J,[0,-F.hipDown,P*F.hipOut])),A=(F.thigh+F.shin)*.995;for(let[P,E]of[[1,j],[-1,f]]){let I=M(P),U=I[0]-E[0],Z=I[2]-E[2],dt=U*U+Z*Z;if(dt<A*A){let mt=E[1]+Math.sqrt(A*A-dt);I[1]>mt&&(w=[w[0],w[1]-(I[1]-mt),w[2]])}}let N=C(w,[Math.sin(m*.45)*F.spine1,Math.cos(m*.45)*F.spine1,0]),B=C(N,[Math.sin(m)*F.spine2,Math.cos(m)*F.spine2,0]),z=C(B,O(g,[0,F.neckUp,0])),ct=F.turn*.9+(p-F.turn)*.35,rt=m*.35+((eo=t.hy)!=null?eo:0)*7*L,Ct=((ao=t.hx)!=null?ao:0)*7*L,tt=nt(pt(-rt-Ct),$(-ct)),Dt=C(z,O(tt,[.15,F.headUp,0])),Kt=(P,E)=>{let I=C(B,O(g,[0,F.shoulderUp,P*F.shoulderOut])),U=v(E,I),Z=_(U);return C(I,W(R(U),Math.min(1.8,Math.max(0,Z-11)*.35)))},Rt=[t.fx,-t.fy,d],zt=u?[t.fx+l[0]*e.two,-t.fy+l[1]*e.two,d+l[2]*e.two]:[t.bx,-t.by,(fo=t.bz)!=null?fo:t.armsFront?5.5:-4.5],it=Kt(1,Rt),ht=Kt(-1,zt),Qt=(P,E,I,U)=>{let Z=an((E[1]-I[1]+2)/10),dt=[-.55+Z*1.1,-1+Z*.9,P*(.45+Z*.5)];if(!U)return dt;let mt=R(v(E,I)),ro=dt,io=1/0;for(let qt=0;qt<16;qt++){let ho=qt/16*Math.PI*2,lo=R(wt(mt,[.3,1,.2])),Wo=wt(mt,lo),Wt=C(W(lo,Math.cos(ho)),W(Wo,Math.sin(ho))),ko=gt(I,E,F.upper,F.fore,Wt),Uo=R(v(ko.end,ko.joint)),po=Math.abs(Mt(Uo,U))*.7+(1-Mt(R(dt),Wt))*.55;po<io&&(io=po,ro=Wt)}return ro},Io=e?e.across?k:l:null,vo=u?e.across?k:l:a?[Math.cos((so=t.sb)!=null?so:Math.PI),-Math.sin((co=t.sb)!=null?co:Math.PI),0]:null,Ro=t.enx!==void 0?[t.enx-it[0],-t.eny-it[1],.5]:Qt(1,Rt,it,Io),zo=t.efx!==void 0?[t.efx-ht[0],-t.efy-ht[1],-.5]:Qt(-1,zt,ht,vo),lt=gt(it,Rt,F.upper,F.fore,Ro),kt=gt(ht,zt,F.upper,F.fore,zo),Yt=P=>O(J,[1,0,P*.35]),bt=M(1),Ft=M(-1),Go=t.knx!==void 0?[t.knx-bt[0],-t.kny-bt[1],.35]:Yt(1),qo=t.kfx!==void 0?[t.kfx-Ft[0],-t.kfy-Ft[1],-.35]:Yt(-1),Q=gt(bt,j,F.thigh,F.shin,Go),Y=gt(Ft,f,F.thigh,F.shin,qo),At=P=>{let E=b*.6+P*8*L;return[Math.cos(E),0,Math.sin(E)]},Gt={pelvis:V(w,J),waist:V(N,nt(pt(-m*.6),$(-(p+b)/2))),chest:V(B,g),head:V(Dt,tt),neck:V(z,tt),upperN:X(it,lt.joint,lt.v),foreN:X(lt.joint,lt.end,lt.v),upperF:X(ht,kt.joint,kt.v),foreF:X(kt.joint,kt.end,kt.v),thighN:X(bt,Q.joint,Q.v),shinN:X(Q.joint,Q.end,Q.v),thighF:X(Ft,Y.joint,Y.v),shinF:X(Y.joint,Y.end,Y.v)},Zt=(P,E,I,U)=>P===void 0?U?-55*L:0:Math.atan2(-E-I[1],P-I[0])-Math.atan2(-1.1,4.6);return Gt.footN=V(Q.end,nt($(-Math.atan2(At(1)[2],At(1)[0])),pt(Zt(t.tnx,t.tny,Q.end,t.toeF)))),Gt.footF=V(Y.end,nt($(-Math.atan2(At(-1)[2],At(-1)[0])),pt(Zt(t.tfx,t.tfy,Y.end,t.toeB)))),{B:Gt,W:e,OW:a,q:t,axis:l,side:k,armN:lt,armF:kt,legN:Q,legF:Y,sN:it,sF:ht,hipN:bt,hipF:Ft,turn:p}}var y=300,K=240,ft=150,st=180,T=new Float32Array(y*K),go=new Float32Array(y*K),G=new Int8Array(y*K),et=new Int8Array(y*K),yo=new Int8Array(y*K),fn=new Float32Array(y*K),sn=new Float32Array(y*K),xt=new Uint32Array(y*K),at=[],No=R([-.55,.72,.5]),Ot=!1,Lt=!1,It=0,Fo=0,Pt=0,Co=["pelvis","waist","chest","head","neck","upperN","foreN","upperF","foreF","thighN","shinN","thighF","shinF","footN","footF"];function vt(o,t,n,e,a,c,h,s){if(!(Pt&&e!==Pt)){if(G[o]===0)at.push(o);else if(t<=T[o])return;T[o]=t,go[o]=n,G[o]=e,et[o]=a,yo[o]=It,fn[o]=c,sn[o]=h,xt[o]=s}}function yt(o,t,n,e){let a=Math.floor(o[0]-t),c=Math.ceil(o[0]+t),h=Math.floor(o[1]-t),s=Math.ceil(o[1]+t);for(let l=h;l<=s;l++)for(let k=a;k<=c;k++){let u=k-o[0],d=l-o[1],x=u*u+d*d;if(x>t*t||Ot&&l<1.5)continue;let r=Math.sqrt(t*t-x),p=[u/t,d/t,r/t],b=(st-l)*y+(ft+k);vt(b,o[2]+r,Mt(p,No),n,e,k,l,0)}}function ot(o,t,n,e,a,c,h=0){let s=Math.max(2,Math.ceil(_(v(t,o))/.4));for(let l=0;l<=s;l++){let k=l/s;yt(C(o,W(v(t,o),k)),n+(e-n)*k+h*Math.sin(k*Math.PI),a,c)}}function Bt(o,t,n,e,a){let c=Math.max(n[0],n[1],n[2]),h=Math.floor(o[0]-c),s=Math.ceil(o[0]+c),l=Math.floor(o[1]-c),k=Math.ceil(o[1]+c),u=[t[0],t[3],t[6],t[1],t[4],t[7],t[2],t[5],t[8]],d=[1/(n[0]*n[0]),1/(n[1]*n[1]),1/(n[2]*n[2])],x=new Array(9);for(let r=0;r<3;r++)for(let p=0;p<3;p++)x[r*3+p]=t[r*3]*d[0]*t[p*3]+t[r*3+1]*d[1]*t[p*3+1]+t[r*3+2]*d[2]*t[p*3+2];for(let r=l;r<=k;r++)for(let p=h;p<=s;p++){if(Ot&&r<1.5)continue;let b=p-o[0],m=r-o[1],J=x[8],g=2*(x[2]*b+x[5]*m),j=x[0]*b*b+2*x[1]*b*m+x[4]*m*m-1,f=g*g-4*J*j;if(f<0)continue;let w=(-g+Math.sqrt(f))/(2*J),M=R([x[0]*b+x[1]*m+x[2]*w,x[3]*b+x[4]*m+x[5]*w,x[6]*b+x[7]*m+x[8]*w]);vt((st-r)*y+(ft+p),o[2]+w,Mt(M,No),e,a,p,r,0)}}var D={pelvis:1,waist:2,chest:3,neck:4,head:5,face:6,upperN:7,elbowN:8,foreN:9,handN:10,upperF:11,elbowF:12,foreF:13,handF:14,thighN:15,kneeN:16,shinN:17,footN:18,thighF:19,kneeF:20,shinF:21,footF:22,weapon:23,offWeapon:24},H=o=>{It=Co.indexOf(o)};function cn(o){var m;let{B:t,armN:n,armF:e,legN:a,legF:c,sN:h,sF:s,hipN:l,hipF:k,turn:u}=o,d=J=>t[J],x=(m=o.q.thick)!=null?m:.72,r=J=>Math.max(.75,J*x);H("pelvis"),Bt(C(d("pelvis").t,O(d("pelvis").R,[0,-.2,0])),d("pelvis").R,[r(2.9),2.6,r(4.2)],D.pelvis,0),H("waist"),ot(d("pelvis").t,d("chest").t,r(3),r(3.3),D.waist,1),H("chest"),Bt(C(d("chest").t,O(d("chest").R,[.2,.9,0])),d("chest").R,[r(3.4),4.2,r(5.5)],D.chest,0),H("neck"),ot(d("neck").t,C(d("neck").t,O(d("head").R,[0,1.6,0])),r(1.25),r(1.15),D.neck,1),H("head"),Bt(d("head").t,d("head").R,[r(3.2),3.3,r(3)],D.head,0),Bt(C(d("head").t,O(d("head").R,[.85,-.45,0])),d("head").R,[r(2.5),2.7,r(2.4)],D.face,0);let p=(J,g,j,f,w,M,A,N,B)=>{Fo=J?1:0,H(N),yt(j,r(2.5),f,0),ot(j,g.joint,r(2.1),r(1.6),f,0),yt(g.joint,r(1.45),w,1),H(B),ot(g.joint,g.end,r(1.6),r(1.2),M,0,.15),yt(g.end,r(1.9),A,0),Fo=0};p(!1,n,h,D.upperN,D.elbowN,D.foreN,D.handN,"upperN","foreN"),p(!0,e,s,D.upperF,D.elbowF,D.foreF,D.handF,"upperF","foreF");let b=(J,g,j,f,w,M,A,N,B,z)=>{H(N),ot(j,g.joint,r(3.2),r(2.2),f,0),yt(g.joint,r(1.9),w,1),H(B),ot(g.joint,g.end,r(2.15),r(1.4),M,0,.4),H(z);let ct=d(z).R,rt=d(z).t;ot(C(rt,O(ct,[-1.5,-.6,0])),C(rt,O(ct,[4.6,-1.1,0])),r(1.7),r(1.25),A,0)};b(!1,a,l,D.thighN,D.kneeN,D.shinN,D.footN,"thighN","shinN","footN"),b(!0,c,k,D.thighF,D.kneeF,D.shinF,D.footF,"thighF","shinF","footF")}function mo(o,t,n,e){let a=wt(t,n),c=(h,s,l,k=0)=>{let u=o[0]+t[0]*h+n[0]*s+a[0]*k,d=o[1]+t[1]*h+n[1]*s+a[1]*k,x=o[2]+t[2]*h+n[2]*s+a[2]*k,r=Math.round(u),p=Math.round(d);if(Lt&&p<0)return;let b=(st-p)*y+(ft+r);b<0||b>=y*K||(It=-1,vt(b,x+.05,2,e,2,r,p,l))};return c.at=(h,s)=>[o[0]+t[0]*h+n[0]*s,o[1]+t[1]*h+n[1]*s,o[2]+t[2]*h+n[2]*s],c}var i=Object.fromEntries(Object.entries({hi:"#ffffff",a:"#e8edf6",b:"#a4afc6",d:"#68748f",gold:"#ffd84a",goldD:"#b8862a",grip:"#7a3a2a",gripD:"#4a2018",wood:"#8a5a32",woodD:"#5a3820",dark:"#3a3448",darkD:"#262033",olive:"#58663f",oliveA:"#7d8c58",oliveD:"#3a4529"}).map(([o,t])=>[o,S(t)>>>0]));function Jt(o,t,n,e){for(let a=t;a<=t+n+.01;a+=.4){let c=a-t,h=c>n-5?Math.max(0,(n-c)/5*e):e;for(let s=-h;s<=h+.01;s+=.4)o(a,s,s<-e*.4?i.hi:s>e*.4?i.d:i.a)}}var ut=(o,t,n,e,a,c=.8)=>{for(let h=t;h<=n;h+=.4)for(let s=-c;s<=c+.01;s+=.4)o(h,s,s>.1?a:e)},_t={sword:{two:-4.4,draw(o,t){let n=t.two?-6.5:-2.6;ut(o,n,2.2,i.grip,i.gripD);for(let e=-1.4;e<=1.4;e+=.4)o(n-.4,e,i.gold);for(let e=-4.6;e<=4.6;e+=.4)o(2.6,e,Math.abs(e)>3.8?i.goldD:i.gold),o(3,e,i.goldD);Jt(o,3.2,25,2.2)}},greatsword:{two:-4.8,draw(o){ut(o,-7.2,2.2,i.grip,i.gripD);for(let t=-1.8;t<=1.8;t+=.4)o(-7.6,t,i.gold);for(let t=-6.6;t<=6.6;t+=.4)o(2.6,t,Math.abs(t)>5.6?i.goldD:i.gold),o(3,t,i.goldD);Jt(o,3.2,31,3);for(let t=4;t<=28;t+=.4)o(t,0,i.b)}},dagger:{draw(o){ut(o,-2.4,1.8,i.grip,i.gripD);for(let t=-2.6;t<=2.6;t+=.4)o(2.2,t,i.goldD);Jt(o,2.6,10,1.3)}},spear:{two:-12,draw(o){ut(o,-18,36,i.wood,i.woodD,.5),Jt(o,36,11,2);for(let t=-2.4;t<=2.4;t+=.4)o(36,t,i.goldD)}},hammer:{two:-7,draw(o){for(let t of[-.8,0,.8])for(let n=-10;n<=18;n+=.4)for(let e=-.8;e<=.81;e+=.4)o(n,e,e>.1?i.woodD:i.wood,t);for(let t=18;t<=28;t+=.4)for(let n=-9;n<=9;n+=.4){let e=Math.abs(n)>7.4?n<0?i.a:i.d:t<20?i.hi:t>26.4?i.d:Math.abs(n)<2?i.gold:i.b;if(o(t,n,e,4.5),o(t,n,e,-4.5),t<18.4||t>27.6||Math.abs(n)>8.6)for(let a=-4;a<=4;a+=.4)o(t,n,n<0?i.a:t>27.6?i.d:i.b,a)}}},scythe:{two:-11,draw(o){ut(o,-16,31,i.dark,i.darkD,.5);for(let t=0;t<=28;t+=.4){let n=t/28,e=3.2*(1-n)+.3,a=31.5-n*n*12;for(let c=-e;c<=e;c+=.4)o(a+c,t+.8,c>e*.3?i.hi:c<-e*.4?i.d:i.b)}}},claw:{draw(o){for(let t of[-2.4,0,2.4])for(let n=2;n<=9.5;n+=.4){let e=(n-2)/7.5,a=t+e*e*1.8;o(n,a,e>.55?i.hi:i.a),e<.6&&o(n,a+.8,i.d)}}},bow:{across:!0,draw(o,t,n){for(let s=-1;s<=1.001;s+=.025){let l=s*17,k=6*(1-s*s)-1;o(k,l,Math.abs(s)>.85?i.goldD:i.wood),o(k+.8,l,i.woodD)}let e=o.at(-1,-17),a=o.at(-1,17),c=t.pull?n:o.at(-1,0),h=(s,l,k)=>{let u=Math.max(2,Math.ceil(_(v(l,s))/.4)),d=i.a;for(let x=0;x<=u;x++){let r=C(s,W(v(l,s),x/u)),p=Math.round(r[0]),b=Math.round(r[1]),m=(st-b)*y+(ft+p);It=-1,vt(m,r[2]+.05,2,D.weapon,2,p,b,k!=null?k:d)}};if(h(e,c),h(a,c),t.nocked){let s=c,l=o.at(13,0);h(s,l,i.wood);for(let k=9;k<=13;k+=.4)for(let u=-(13-k)*.45;u<=(13-k)*.45;u+=.4)o(k,u,i.hi)}}},pistol:{across:!0,draw(o){for(let t=-1;t<=9.5;t+=.4)for(let n=-4.2;n<=-2.4;n+=.4)o(t,n,n<-3.6?i.a:n>-2.9?i.d:i.b);for(let t=-1.2;t<=1.2;t+=.4)for(let n=-2.4;n<=2.4;n+=.4)o(t,n,i.gripD);o(9,-4.6,i.hi)}},launcher:{two:-9,draw(o){for(let t=-14;t<=22;t+=.4)for(let n=-6;n<=-1;n+=.4)o(t,n,n<-4.8?i.oliveA:n>-2.2?i.oliveD:Math.abs(t-3)<1.4?i.gold:i.olive);for(let t=-6.8;t<=-.2;t+=.4)o(22.4,t,i.b),o(-14.4,t,i.d)}},handle:{draw(o){ut(o,-2.6,6,i.grip,i.gripD);for(let t=-1.6;t<=1.6;t+=.4)o(-3,t,i.gold),o(6.4,t,i.gold)}}};function rn(o,t){let n=f=>f>=D.upperF&&f<=D.handF||f>=D.thighF&&f<=D.footF?1:0,e=(f,w)=>{let M=f>.8?0:f>.42?1:f>.08?2:3;return M=Math.min(3,M+n(w)),M},a=new Map;for(let f of at)a.set(f,e(go[f],G[f]));for(let f of at){if(et[f]===2)continue;let w=a.get(f),M=[0,0,0,0],A=!1;for(let N of[-1,1,-y,y]){let B=f+N;if(G[B]!==G[f]||!a.has(B))continue;let z=a.get(B);M[z]++,z===w&&(A=!0)}!A&&M.some(N=>N>0)&&a.set(f,M.indexOf(Math.max(...M)))}for(let f of at)et[f]!==2&&(xt[f]=(et[f]===1?on:tn)[a.get(f)]);let c=new Map;for(let f of at)for(let w of[1,y]){let M=f+w;if(G[M]===0||G[M]===G[f])continue;let A=T[f]<T[M]?f:M,N=Math.abs(T[f]-T[M]),B=et[f]===2||et[M]===2;if(et[A]===2&&N<1)continue;B||N>2.2?c.set(A,Ht):c.has(A)||c.set(A,$o)}for(let[f,w]of c)xt[f]=w;let{B:h}=o,s=C(h.chest.t,O(h.chest.R,[3,1.6,-1.8]));if(O(h.chest.R,[1,0,0])[2]>.15){let f=(st-Math.round(s[1]))*y+(ft+Math.round(s[0]));G[f]===D.chest&&(xt[f]=To)}let l=at.slice(),k=new Map;for(let f of l)for(let w of[-1,1,-y,y]){let M=f+w;G[M]===0&&!k.has(M)&&k.set(M,f)}let u=l.length+k.size,d={n:u,xs:new Int16Array(u),ys:new Int16Array(u),color:new Uint32Array(u),src:new Int16Array(u),ink:new Uint8Array(u),x0:0,y0:0,x1:0,y1:0},x=f=>{let w=yo[f];if(w<0||!t)return-1;let M=Co[w],A=h[M],N=t[M],B=f%y-ft,z=st-(f/y|0),ct=[B,z,T[f]],rt=en(A.R,v(ct,A.t)),Ct=C(N.t,O(N.R,rt)),tt=Math.round(Ct[0])+12,Dt=38-Math.round(Ct[1]);return tt<0||Dt<0||tt>=Do||Dt>=nn?-1:Dt*Do+tt},r=0,p=1e9,b=1e9,m=-1e9,J=-1e9,g=(f,w,M,A)=>{let N=f%y-ft,B=(f/y|0)-st;d.xs[r]=N,d.ys[r]=B,d.color[r]=w,d.src[r]=M,d.ink[r]=A?1:0,N<p&&(p=N),N>m&&(m=N),B<b&&(b=B),B>J&&(J=B),r++};for(let f of l)g(f,xt[f],x(f),xt[f]===Ht);for(let[f,w]of k)g(f,Ht,x(w),!0);let j=0;for(let f of l)j+=T[f];Object.assign(d,{x0:p,y0:b,x1:m,y1:J,z:l.length?j/l.length:0});for(let f of l)G[f]=0;return at.length=0,d}var Ao=(o,t)=>{let n=$(-t),e=a=>O(n,a);for(let a of Object.values(o.B))a.t=e(a.t),a.R=nt(n,a.R);for(let a of[o.armN,o.armF,o.legN,o.legF])a.joint=e(a.joint),a.end=e(a.end);o.sN=e(o.sN),o.sF=e(o.sF),o.hipN=e(o.hipN),o.hipF=e(o.hipF),o.axis=e(o.axis),o.side=e(o.side)},Bo=null;function Jo(o){var c,h,s;let t=Et(o),n=t.q,e=((c=n.yaw)!=null?c:0)+(n.face===-1?Math.PI:0);e&&Ao(t,e);let a=((h=n.y)!=null?h:0)<-.5;if(Ot=!a&&!!n.clip,Lt=!a&&!!n.clip,cn(t),Ot=!1,t.W&&t.W.draw(mo(t.armN.end,t.axis,t.side,D.weapon),n,t.armF.end),t.OW){let l=(s=n.sb)!=null?s:Math.PI,k=[Math.cos(l),-Math.sin(l),0],u=[-Math.sin(l),-Math.cos(l),0];if(e){let d=$(-e);k=O(d,k),u=O(d,u)}t.OW.draw(mo(t.armF.end,k,u,D.offWeapon),n,t.armF.end)}return Lt=!1,rn(t,Bo)}Bo=Et({}).B;var jt=new Map,hn=o=>{var n;let t=((n=o.y)!=null?n:0)<-.5?"air,":"";for(let e of Object.keys(o).sort()){let a=o[e];a===void 0||e==="x"||e==="y"||e==="ghost"||(t+=e+(typeof a=="number"?Math.round(a*20):a)+",")}return t};function jo(o){let t=Et(o),n=t.q,e=_(v(t.armN.end,[n.fx,-n.fy,t.armN.end[2]])),a=n.two?0:_(v(t.armF.end,[n.bx,-n.by,t.armF.end[2]]));return Math.max(e,a)}function Oo(o){let t=hn(o),n=jt.get(t);return n||(jt.size>6e3&&jt.clear(),jt.set(t,n=Jo(o))),n}function Po(o){var J;let t=Et(o),n=t.q,e=((J=n.yaw)!=null?J:0)+(n.face===-1?Math.PI:0);e&&Ao(t,e);let{B:a,armN:c,armF:h,legN:s,legF:l,sN:k,sF:u,hipN:d,hipF:x}=t,r=(g,j)=>C(g.t,O(g.R,j)),p={pelvis:a.pelvis.t,waist:a.waist.t,chest:a.chest.t,neck:a.neck.t,head:a.head.t,crown:r(a.head,[0,3.3,0]),shoulderN:k,elbowN:c.joint,handN:c.end,shoulderF:u,elbowF:h.joint,handF:h.end,hipN:d,kneeN:s.joint,ankleN:s.end,toeN:r(a.footN,[4.6,-1.1,0]),hipF:x,kneeF:l.joint,ankleF:l.end,toeF:r(a.footF,[4.6,-1.1,0])};return{joints:Object.fromEntries(Object.entries(p).map(([g,j])=>[g,[j[0],-j[1],j[2]]])),bones:[["pelvis","waist"],["waist","chest"],["chest","neck"],["neck","head"],["head","crown"],["chest","shoulderN"],["shoulderN","elbowN"],["elbowN","handN"],["chest","shoulderF"],["shoulderF","elbowF"],["elbowF","handF"],["pelvis","hipN"],["hipN","kneeN"],["kneeN","ankleN"],["ankleN","toeN"],["pelvis","hipF"],["hipF","kneeF"],["kneeF","ankleF"],["ankleF","toeF"]],handles:["handN","handF","ankleN","ankleF"]}}function Eo(o){let t=[];for(let[n,e]of Object.entries(D)){Pt=e;let a=Jo(o);if(Pt=0,!a.n)continue;let c=0,h=0;for(let s=0;s<a.n;s++)c+=a.xs[s],h+=a.ys[s];t.push({name:n,part:e,n:a.n,xs:a.xs,ys:a.ys,color:a.color,cx:c/a.n,cy:h/a.n,z:a.z})}return t}return Qo(ln);})();
+
+const RUN_FRAMES=[{"crouch":6,"lean":12,"fx":3.5,"fy":-15,"bx":15.5,"by":-14,"ffx":2.5,"ffy":-4,"fbx":-10,"fby":-6,"thick":0.72,"knx":8.5,"kny":-9.5,"tfx":-7.5,"tfy":0.5,"tnx":5.5,"tny":2.5,"enx":-1.5,"eny":-20.5,"kfx":-2,"kfy":-6.5,"efx":12,"efy":-14},{"crouch":3,"lean":12,"fx":-2.5,"fy":-18.5,"bx":18.5,"by":-17,"ffx":11.5,"ffy":-5.5,"fbx":-9.5,"fby":-15,"toeB":true,"thick":0.72,"efx":11.5,"efy":-15.5,"enx":-6.5,"eny":-24.5,"tfx":-14,"tfy":-9.5,"kfx":-4.5,"kfy":-8.5,"knx":10.5,"kny":-12,"tnx":18,"tny":-6.5},{"crouch":3,"lean":12,"fx":4,"fy":-16.5,"bx":10,"by":-13,"ffx":3,"ffy":-2.5,"fbx":-8,"fby":-9,"toeF":true,"thick":0.72,"efx":1.5,"efy":-19.5,"enx":-2,"eny":-22,"knx":8.5,"kny":-7,"tnx":8,"tny":-0.5,"tfx":-7.5,"tfy":-2.5,"kfx":0.5,"kfy":-8},{"crouch":6,"lean":12,"fx":13,"fy":-14.5,"bx":1,"by":-14,"ffx":-9.5,"ffy":-5,"fbx":5,"fby":-4,"thick":0.72,"knx":-2.5,"kny":-5.5,"tfx":6.5,"tfy":1.5,"tnx":-7.5,"tny":-0.5,"enx":4.5,"eny":-15.5,"kfx":9,"kfy":-2,"efx":1,"efy":-21},{"crouch":3,"lean":12,"fx":17.5,"fy":-17.5,"bx":0,"by":-20.5,"ffx":-10,"ffy":-14,"fbx":12,"fby":-2,"toeB":true,"thick":0.72,"efx":1.5,"efy":-24,"enx":9.5,"eny":-15.5,"tfx":17.5,"tfy":-1.5,"kfx":9.5,"kfy":-7.5,"knx":-7,"kny":-10,"tnx":-11.5,"tny":-8.5},{"crouch":3,"lean":12,"fx":10.5,"fy":-13,"bx":2.5,"by":-16.5,"ffx":-8,"ffy":-9,"fbx":3.5,"fby":-2,"toeF":true,"thick":0.72,"efx":-1,"efy":-20,"enx":2.5,"eny":-16,"knx":-3.5,"kny":-7,"tnx":-6.5,"tny":-0.5,"tfx":10.5,"tfy":2.5,"kfx":7,"kfy":-6.5}];
+'use strict';
+(() => {
+  const world = CathedralPlatforms;
+  const canvas = document.getElementById('game'), ctx = canvas.getContext('2d');
+  const status = document.getElementById('status');
+  const keys = new Set();
+  const sky = PurpleSky.renderLayers();
+  const architecture = CathedralArchitecture.render();
+  const foreground = world.render();
+  function makeCanvas(width, height, colors, alphas, littleEndian = false) {
+    const c = document.createElement('canvas'); c.width = width; c.height = height;
+    const x = c.getContext('2d'), image = x.createImageData(width, height);
+    for (let i = 0; i < colors.length; i++) {
+      const col = colors[i], j = i * 4;
+      image.data[j] = littleEndian ? col & 255 : (col >>> 16) & 255;
+      image.data[j + 1] = (col >>> 8) & 255;
+      image.data[j + 2] = littleEndian ? (col >>> 16) & 255 : col & 255;
+      image.data[j + 3] = alphas ? alphas[i] : 255;
+    }
+    x.putImageData(image, 0, 0);
+    return c;
+  }
+  const skyCanvas = makeCanvas(sky.width, sky.height, sky.base);
+  const moonCanvas = makeCanvas(sky.width, sky.height, sky.moon.pixels, sky.moon.alpha);
+  const cloudCanvas = makeCanvas(sky.width, sky.height, sky.clouds.pixels, sky.clouds.alpha);
+  const architectureCanvas = makeCanvas(architecture.width, architecture.height, architecture.color, architecture.alpha);
+  const fgCanvas = makeCanvas(foreground.width, foreground.height, foreground.pixels, foreground.alpha);
+  const sprites = RUN_FRAMES.map(frame => {
+    const r = PFX.posed({ ...PFX.STAND, ...frame });
+    const colors = new Uint32Array(64 * 64), alphas = new Uint8Array(64 * 64);
+    for (let i = 0; i < r.n; i++) {
+      const x = 32 + r.xs[i], y = 56 + r.ys[i];
+      if (x < 0 || x >= 64 || y < 0 || y >= 64) continue;
+      const at = y * 64 + x;
+      colors[at] = r.color[i]; alphas[at] = 255;
+    }
+    return makeCanvas(64, 64, colors, alphas, true);
+  });
+  let automatic = true, autoTime = 0, animationTime = 0, camera = 0;
+  const player = { x: 40, y: 282, vy: 0, grounded: true, jumping: false };
+  function updateStatus() {
+    status.textContent = automatic ? '자동 달리기 재생 중' : '직접 조작 중';
+    document.getElementById('mode').textContent = automatic ? '직접 조작' : '자동 재생';
+  }
+  function manualMode() {
+    if (!automatic) return;
+    automatic = false;
+    player.vy = 0; player.grounded = !player.jumping;
+    updateStatus();
+  }
+  function reset() {
+    automatic = true; autoTime = 0; animationTime = 0; camera = 0;
+    Object.assign(player, { x: 40, y: 282, vy: 0, grounded: true, jumping: false });
+    keys.clear(); updateStatus(); draw();
+  }
+  function jump() {
+    manualMode();
+    if (player.grounded) { player.vy = -337; player.grounded = false; player.jumping = true; }
+  }
+  function stepManual(dt) {
+    const axis = Number(keys.has('right')) - Number(keys.has('left'));
+    player.x = Math.max(8, Math.min(world.WIDTH - 8, player.x + axis * 150 * dt));
+    const oldY = player.y;
+    player.vy = Math.min(600, player.vy + 760 * dt);
+    player.y += player.vy * dt;
+    player.grounded = false;
+    if (player.vy >= 0) for (const s of world.solids) {
+      if (player.x < s.x + 4 || player.x > s.x + s.w - 4) continue;
+      if (oldY <= s.y + 4 && player.y >= s.y && player.y < s.y + 40) {
+        player.y = s.y; player.vy = 0; player.grounded = true;
+      }
+    }
+    player.jumping = !player.grounded;
+    if (player.y > world.HEIGHT + 42) {
+      Object.assign(player, { x: 40, y: 282, vy: 0, grounded: true, jumping: false });
+      camera = 0;
+    }
+  }
+  function draw() {
+    const viewX = Math.round(camera);
+    ctx.imageSmoothingEnabled = false;
+    const skyX = Math.round(viewX * .04);
+    const moonX = Math.round(viewX * .07);
+    const cloudX = Math.max(0, Math.min(240, Math.round(viewX * .105 + 11 + Math.sin(animationTime * .22) * 11)));
+    const architectureX = Math.round(viewX * 240 / (world.WIDTH - world.VIEW_W));
+    ctx.drawImage(skyCanvas, skyX, 0, 720, 480, 0, 0, 480, 320);
+    ctx.drawImage(moonCanvas, moonX, 0, 720, 480, 0, 0, 480, 320);
+    ctx.drawImage(cloudCanvas, cloudX, 0, 720, 480, 0, 0, 480, 320);
+    ctx.drawImage(architectureCanvas, architectureX, 0, 720, 480, 0, 0, 480, 320);
+    ctx.drawImage(fgCanvas, viewX, 0, 480, 320, 0, 0, 480, 320);
+    const x = Math.round(player.x - viewX), y = Math.round(player.y);
+    if (!player.jumping) {
+      ctx.fillStyle = 'rgba(10,8,15,.35)';
+      ctx.fillRect(x - 10, y + 2, 20, 2);
+      if (Math.floor(animationTime * 16) % 3 === 0) {
+        ctx.fillStyle = '#9a899f';ctx.fillRect(x - 14, y - 4, 3, 2);
+        ctx.fillStyle = '#64596f';ctx.fillRect(x - 19, y - 7, 2, 2);
+      }
+    }
+    const moving = automatic || keys.has('left') || keys.has('right');
+    const frame = player.jumping ? 1 : moving ? Math.floor(animationTime * 8) % sprites.length : 0;
+    ctx.drawImage(sprites[frame], x - 32, y - 56);
+  }
+  function tick(now) {
+    const dt = Math.min(.035, (now - (tick.last || now)) / 1000);
+    tick.last = now; animationTime += dt;
+    if (automatic) {
+      autoTime += dt;
+      if (autoTime >= world.duration) { autoTime %= world.duration; camera = 0; }
+      Object.assign(player, world.autoPose(autoTime));
+      player.grounded = !player.jumping;
+    } else stepManual(dt);
+    const desired = Math.max(0, Math.min(world.WIDTH - world.VIEW_W, player.x - 180));
+    camera += (desired - camera) * Math.min(1, dt * 5);
+    draw(); requestAnimationFrame(tick);
+  }
+  document.getElementById('mode').onclick = () => {
+    if (automatic) manualMode(); else reset();
+  };
+  document.getElementById('restart').onclick = reset;
+  const directions = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
+  document.addEventListener('keydown', e => {
+    if (directions[e.code]) { e.preventDefault(); manualMode(); keys.add(directions[e.code]); }
+    if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); if (!e.repeat) jump(); }
+  });
+  document.addEventListener('keyup', e => { if (directions[e.code]) keys.delete(directions[e.code]); });
+  for (const [id, dir] of [['left', 'left'], ['right', 'right']]) {
+    const button = document.getElementById(id);
+    button.addEventListener('pointerdown', e => { e.preventDefault(); manualMode(); keys.add(dir); button.setPointerCapture(e.pointerId); });
+    button.addEventListener('pointerup', () => keys.delete(dir));
+    button.addEventListener('pointercancel', () => keys.delete(dir));
+  }
+  document.getElementById('jump').addEventListener('pointerdown', e => { e.preventDefault(); jump(); });
+  updateStatus(); draw(); requestAnimationFrame(tick);
+})();
+</script></body></html>

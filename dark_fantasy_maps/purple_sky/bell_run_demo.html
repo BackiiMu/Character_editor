@@ -1,0 +1,609 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>기울어진 종탑 · 횡스크롤 맵</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#100d15;color:#eee;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif}
+main{width:min(96vw,980px);margin:20px auto 40px}h1{font-size:22px;margin:0 0 4px}p{color:#b8aebd;margin:0 0 14px}
+canvas{display:block;width:100%;height:auto;image-rendering:pixelated;border:1px solid #5d536a;background:#211b2c}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}button{background:#30283a;color:inherit;border:1px solid #85748d;border-radius:5px;padding:9px 13px;font:inherit;cursor:pointer;touch-action:none}
+button:hover{background:#4a3a58}#status{margin-left:auto;color:#b8aebd;font-size:13px}.touch{margin-top:10px}
+small{display:block;color:#968b9b;margin-top:9px}button:focus-visible{outline:2px solid #d6b9d6;outline-offset:2px}
+</style></head><body><main>
+<h1>기울어진 종탑 · 맵 시안</h1><p>무너진 종탑과 끊어진 석교를 지나며 높이가 다른 돌 발판으로 이동합니다. 하늘·달·구름과 배경 구조물은 서로 다른 속도로 움직입니다.</p>
+<canvas id="game" width="480" height="320" aria-label="기울어진 종탑 발판 위를 달리는 캐릭터"></canvas>
+<div class="row"><button id="mode">직접 조작</button><button id="restart">처음부터</button><span id="status" role="status"></span></div>
+<div class="row touch"><button id="left" aria-label="왼쪽 이동">◀</button><button id="right" aria-label="오른쪽 이동">▶</button><button id="jump">점프</button></div>
+<small>키보드: A/D 또는 ←/→ 이동, Space·W·↑ 점프. 움직임 키를 누르면 자동 재생에서 직접 조작으로 전환됩니다.</small>
+</main><script>// Pixel-painted sky from the first cathedral concept. No architecture or terrain.
+(() => {
+  const W = 960, H = 480;
+  let pixels = new Uint32Array(W * H), opacity = null;
+  const clamp = x => Math.max(0, Math.min(1, x));
+  function mix(a, b, t) {
+    t = clamp(t); const u = 1 - t;
+    return ((u * (a >> 16) + t * (b >> 16)) << 16) |
+      ((u * ((a >> 8) & 255) + t * ((b >> 8) & 255)) << 8) |
+      (u * (a & 255) + t * (b & 255));
+  }
+  function put(x, y, color, alpha = 1) {
+    if (x < 0 || y < 0 || x >= W || y >= H) return;
+    const i = y * W + x;
+    alpha = clamp(alpha);
+    if (!opacity) { pixels[i] = alpha >= 1 ? color : mix(pixels[i], color, alpha); return; }
+    const behind = opacity[i] / 255, combined = alpha + behind * (1 - alpha);
+    if (combined <= 0) return;
+    pixels[i] = behind ? mix(pixels[i], color, alpha / combined) : color;
+    opacity[i] = Math.round(combined * 255);
+  }
+  function block(x, y, w, h, color, alpha = 1) {
+    for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) put(xx, yy, color, alpha);
+  }
+  function hash(x, y, seed = 0) {
+    let n = Math.imul(x + 1013, 374761393) ^ Math.imul(y + 379 + seed * 101, 668265263);
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+  }
+  function noise(x, y, scale, seed) {
+    x /= scale; y /= scale;
+    const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+    const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+    const a = hash(ix, iy, seed), b = hash(ix + 1, iy, seed);
+    const c = hash(ix, iy + 1, seed), d = hash(ix + 1, iy + 1, seed);
+    return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v;
+  }
+  function fbm(x, y, seed) {
+    return noise(x, y, 128, seed) * .48 + noise(x, y, 53, seed + 1) * .33 + noise(x, y, 19, seed + 2) * .19;
+  }
+  function gradient() {
+    const stops = [[0, 0x161321], [95, 0x211a32], [210, 0x30263f], [320, 0x3e324f], [479, 0x51445f]];
+    const bayer = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+    for (let y = 0; y < H; y++) {
+      let j = 1; while (j < stops.length - 1 && y > stops[j][0]) j++;
+      const [a, c0] = stops[j - 1], [b, c1] = stops[j];
+      for (let x = 0; x < W; x++) {
+        const dither = (bayer[y & 3][x & 3] - 7.5) / 180;
+        const t = clamp((y - a) / (b - a) + dither);
+        pixels[y * W + x] = mix(c0, c1, t);
+      }
+    }
+  }
+  function stars() {
+    for (let i = 0; i < 180; i++) {
+      const x = Math.floor(hash(i, 5, 17) * W), y = Math.floor(hash(i, 21, 3) * 235);
+      const n = hash(i, 74, 11);
+      put(x, y, n > .88 ? 0xb2a7c6 : 0x77718e, n > .88 ? .72 : .38);
+      if (n > .965) { put(x - 1, y, 0x9b8ea9, .32); put(x + 1, y, 0x9b8ea9, .32); put(x, y - 1, 0x9b8ea9, .32); }
+    }
+  }
+  function moon() {
+    const cx = 602, cy = 69, radius = 36;
+    // Low contrast halo behind the disk.
+    for (let y = cy - 115; y <= cy + 115; y += 2) for (let x = cx - 115; x <= cx + 115; x += 2) {
+      const d = Math.hypot(x - cx, y - cy), t = clamp((115 - d) / 87);
+      if (t > 0) block(x, y, 2, 2, 0x9284ac, t * t * .18);
+    }
+    for (let y = cy - radius - 2; y <= cy + radius + 2; y++) for (let x = cx - radius - 2; x <= cx + radius + 2; x++) {
+      const dx = x - cx, dy = y - cy;
+      const irregular = (noise(x, y, 11, 31) - .5) * 2.2;
+      const d = Math.hypot(dx, dy);
+      if (d > radius + irregular) continue;
+      let light = clamp(.54 - dx / (radius * 2.9) - dy / (radius * 5));
+      let color = mix(0x9e91ac, 0xddd2d9, light);
+      const grain = fbm(x, y, 44);
+      if (grain < .40) color = mix(color, 0x877e98, (.40 - grain) * 1.3);
+      const craters = [[-16, -12, 9, 5], [14, -20, 6, 4], [18, 14, 11, 6], [-12, 20, 7, 4], [3, 2, 5, 3]];
+      for (const [px, py, rx, ry] of craters) {
+        const dd = ((dx - px) / rx) ** 2 + ((dy - py) / ry) ** 2;
+        if (dd < 1) color = mix(color, 0x8f849e, (1 - dd) * .38);
+      }
+      if (d > radius - 2) color = mix(color, 0xe5dae1, .35);
+      put(x, y, color);
+    }
+  }
+  function cloudBank(groups, base, highlight, opacity, seed, blockSize = 3) {
+    const y0 = Math.max(0, Math.floor(Math.min(...groups.map(g => g[1] - g[3])) / blockSize) * blockSize);
+    const y1 = Math.min(H, Math.ceil(Math.max(...groups.map(g => g[1] + g[3])) / blockSize) * blockSize);
+    for (let y = y0; y < y1; y += blockSize) for (let x = 0; x < W; x += blockSize) {
+      let shape = -1;
+      for (const [cx, cy, rx, ry] of groups) {
+        const dx = (x - cx) / rx, dy = (y - cy) / ry;
+        shape = Math.max(shape, 1 - dx * dx - dy * dy);
+      }
+      const n = fbm(x, y, seed), edge = shape + (n - .5) * 1.22;
+      if (edge <= .03) continue;
+      const alpha = clamp(edge * 1.65) * opacity;
+      const color = mix(base, highlight, clamp((.55 - n) * .9 + .28));
+      block(x, y, blockSize, blockSize, color, alpha);
+    }
+  }
+  function mist() {
+    for (let i = 0; i < 95; i++) {
+      const x = Math.floor(hash(i, 13, 90) * W), y = 246 + Math.floor(hash(i, 22, 92) * 226);
+      const length = 12 + Math.floor(hash(i, 31, 94) * 96);
+      const color = i % 3 ? 0xaaa0b4 : 0x685d7a;
+      for (let xx = x; xx < x + length; xx++) put(xx, y, color, .10 + hash(i, 7, 96) * .10);
+    }
+  }
+  function renderLayers() {
+    const base = new Uint32Array(W * H);
+    pixels = base; opacity = null;
+    gradient(); stars();
+    const moonLayer = { pixels: new Uint32Array(W * H), alpha: new Uint8Array(W * H) };
+    pixels = moonLayer.pixels; opacity = moonLayer.alpha;
+    moon();
+    const cloudLayer = { pixels: new Uint32Array(W * H), alpha: new Uint8Array(W * H) };
+    pixels = cloudLayer.pixels; opacity = cloudLayer.alpha;
+    // Behind the moon and across the upper sky.
+    cloudBank([[49, 165, 205, 36], [271, 143, 158, 29], [448, 151, 160, 28], [760, 134, 161, 35], [947, 171, 159, 39]],
+      0x352d48, 0x5a5068, .63, 4, 2);
+    // Two translucent veils pass across the moon instead of stopping below it.
+    cloudBank([[501, 83, 102, 18], [610, 73, 112, 18], [738, 90, 91, 19]],
+      0x40364f, 0x86788f, .68, 18, 2);
+    cloudBank([[557, 58, 87, 9], [688, 55, 99, 11]],
+      0x62546f, 0xb2a4bd, .27, 24, 2);
+    cloudBank([[5, 268, 190, 56], [190, 255, 154, 49], [411, 279, 175, 61], [620, 245, 153, 53], [847, 266, 187, 62], [1030, 265, 149, 50]],
+      0x352d49, 0x665a76, .69, 38, 3);
+    cloudBank([[16, 350, 205, 72], [240, 377, 184, 68], [492, 348, 205, 69], [731, 387, 206, 78], [973, 358, 183, 81]],
+      0x473b5a, 0x70617d, .76, 66, 3);
+    cloudBank([[42, 475, 265, 99], [327, 464, 251, 87], [636, 460, 253, 96], [942, 468, 281, 104]],
+      0x51445f, 0x81738d, .64, 84, 4);
+    mist();
+    opacity = null;
+    return { width: W, height: H, base, moon: moonLayer, clouds: cloudLayer };
+  }
+  function render() {
+    const layers = renderLayers(), out = layers.base.slice();
+    for (const layer of [layers.moon, layers.clouds]) for (let i = 0; i < out.length; i++)
+      if (layer.alpha[i]) out[i] = mix(out[i], layer.pixels[i], layer.alpha[i] / 255);
+    return { width: W, height: H, pixels: out };
+  }
+  globalThis.PurpleSky = { render, renderLayers };
+})();
+
+// Two additional maps. Both use PurpleSky unchanged; only their scenery and terrain differ.
+(() => {
+  const H = (x, y, s = 0) => {
+    let n = Math.imul(x + 311, 374761393) ^ Math.imul(y + 809 + s * 37, 668265263);
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return (n ^ (n >>> 16)) >>> 0;
+  };
+  function painter(width, height) {
+    const pixels = new Uint32Array(width * height), alpha = new Uint8Array(width * height);
+    function pixel(x, y, c, a = 255) {
+      x = Math.round(x); y = Math.round(y);
+      if (x < 0 || x >= width || y < 0 || y >= height) return;
+      const i = y * width + x; pixels[i] = c; alpha[i] = a;
+    }
+    function rect(x, y, w, h, c, a = 255) {
+      for (let yy = Math.max(0, Math.round(y)); yy < Math.min(height, Math.round(y + h)); yy++)
+        for (let xx = Math.max(0, Math.round(x)); xx < Math.min(width, Math.round(x + w)); xx++) pixel(xx, yy, c, a);
+    }
+    function line(x, y, X, Y, c, a = 255, thick = 1) {
+      const steps = Math.max(1, Math.ceil(Math.max(Math.abs(X - x), Math.abs(Y - y))));
+      for (let i = 0; i <= steps; i++) rect(x + (X - x) * i / steps, y + (Y - y) * i / steps, thick, thick, c, a);
+    }
+    function poly(points, c, a = 255) {
+      const ys = points.filter((_, i) => i & 1);
+      for (let y = Math.max(0, Math.floor(Math.min(...ys))); y < Math.min(height, Math.ceil(Math.max(...ys))); y++) {
+        const xs = [];
+        for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2)
+          if ((points[i + 1] > y + .5) !== (points[j + 1] > y + .5))
+            xs.push(points[i] + (points[j] - points[i]) * (y + .5 - points[i + 1]) / (points[j + 1] - points[i + 1]));
+        xs.sort((a, b) => a - b);
+        for (let i = 0; i < xs.length; i += 2) rect(xs[i], y, xs[i + 1] - xs[i], 1, c, a);
+      }
+    }
+    return { width, height, pixels, alpha, pixel, rect, line, poly };
+  }
+  function bellArchitecture() {
+    const p = painter(960, 480), { rect, line, poly, pixel } = p;
+    // Two rows of distant ramparts keep the tower separate from the shared sky.
+    poly([0, 480, 0, 360, 68, 344, 124, 353, 192, 322, 263, 344, 342, 319,
+      409, 343, 491, 313, 566, 341, 646, 320, 728, 347, 812, 313, 904, 344, 960, 328, 960, 480], 0x211e32, 160);
+    for (let x = 0; x < 960; x += 82) {
+      const top = 331 + H(x, 4, 3) % 42;
+      rect(x, top, 27, 480 - top, 0x282337, 142);
+      poly([x - 5, top + 3, x + 13, top - 24, x + 32, top + 3], 0x383249, 158);
+      rect(x + 11, top - 33, 3, 18, 0x51465e, 145);
+    }
+    // Fallen watch wall and its surviving crenellations.
+    poly([0, 480, 0, 389, 57, 373, 143, 387, 201, 365, 280, 380, 339, 357, 428, 383,
+      500, 369, 580, 387, 665, 359, 747, 381, 825, 353, 960, 375, 960, 480], 0x2a2437, 214);
+    for (let x = 10; x < 960; x += 49) {
+      const y = 377 + H(x, 0, 11) % 12;
+      rect(x, y - 12, 15, 13, 0x373044, 190);
+      rect(x - 2, y - 13, 19, 2, 0x6b5c73, 150);
+      for (let yy = y + 10; yy < 470; yy += 16) rect(x - 4, yy, 34, 1, 0x51465d, 115);
+    }
+    // The bell tower leans right; stepped edges and an open belfry give it a silhouette.
+    poly([302, 455, 290, 316, 306, 316, 315, 238, 337, 216, 425, 222,
+      440, 248, 426, 455], 0x181622, 230);
+    poly([314, 450, 306, 311, 323, 311, 331, 236, 349, 222, 413, 228,
+      429, 247, 416, 450], 0x3a3145, 244);
+    for (const [x, y, w] of [[300, 310, 137], [310, 270, 121], [325, 237, 96], [311, 373, 118]]) {
+      rect(x, y, w, 5, 0x100f1b, 220); rect(x + 2, y - 2, w - 4, 2, 0x8c7890, 205);
+      for (let xx = x + 10; xx < x + w - 5; xx += 19) rect(xx, y + 6, 1, 8, 0x211b2e, 150);
+    }
+    poly([321, 237, 332, 203, 343, 208, 356, 179, 372, 200, 384, 173,
+      402, 204, 421, 216, 420, 237], 0x252031, 235);
+    line(357, 179, 357, 165, 0x8c7890, 190, 3);
+    line(385, 174, 385, 158, 0x8c7890, 190, 3);
+    // Three open bell bays, with a visible hanging bell in the centre.
+    for (const [x, w] of [[327, 25], [358, 34], [399, 22]]) {
+      poly([x, 306, x, 260, x + w / 2, 249, x + w, 260, x + w, 306], 0x100f1a, 245);
+      line(x, 263, x + w / 2, 250, 0x96839b, 210, 2);
+      line(x + w / 2, 250, x + w, 263, 0x96839b, 210, 2);
+      rect(x + 2, 303, w - 4, 2, 0x76677d, 175);
+    }
+    rect(374, 253, 2, 19, 0xa28da3, 190);
+    poly([365, 284, 367, 273, 382, 273, 385, 284, 380, 289, 369, 289], 0x77637e, 230);
+    rect(370, 289, 11, 2, 0xb5a0af, 160);
+    for (const [x, y] of [[337, 326], [376, 334], [339, 392], [388, 389]]) {
+      poly([x, y + 24, x, y + 8, x + 9, y, x + 18, y + 8, x + 18, y + 24], 0x17131f, 220);
+      line(x, y + 8, x + 9, y, 0x72627b, 190, 2);
+      line(x + 9, y, x + 18, y + 8, 0x72627b, 190, 2);
+      rect(x + 8, y + 5, 2, 18, 0x5e4e6b, 120);
+    }
+    // Broken suspended bridge and chains, behind the playable ledges.
+    line(438, 320, 572, 353, 0x1a1624, 220, 7);
+    line(438, 315, 565, 347, 0x786781, 180, 2);
+    for (let x = 449; x < 568; x += 16) {
+      const y = 316 + (x - 438) * .25;
+      line(x, y, x, y - 35, 0x8b7891, 130);
+      rect(x - 3, y - 35, 7, 2, 0x62516d, 160);
+    }
+    for (let y = 236; y < 394; y += 8) {
+      pixel(424 + Math.round((y - 236) * .09), y, 0x89768f, 155);
+      pixel(429 + Math.round((y - 236) * .09), y + 3, 0x403448, 170);
+    }
+    return { width: p.width, height: p.height, color: p.pixels, alpha: p.alpha };
+  }
+  function thornArchitecture() {
+    const p = painter(960, 480), { rect, line, poly, pixel } = p;
+    poly([0, 480, 0, 361, 89, 335, 171, 355, 266, 324, 350, 357, 459, 319,
+      553, 346, 671, 312, 762, 340, 851, 311, 960, 336, 960, 480], 0x242033, 147);
+    // Distant bare forest: varied height and spacing instead of a repeating wall.
+    for (let x = -15; x < 980; x += 22 + H(x, 0, 19) % 24) {
+      const base = 438, top = 276 + H(x, 5, 20) % 91, bend = (H(x, 7, 21) % 15) - 7;
+      line(x, base, x + bend, top, 0x282337, 125, 3);
+      line(x + bend / 2, top + 55, x - 19, top + 19, 0x3b324b, 105, 2);
+      line(x + bend / 2, top + 62, x + 20, top + 14, 0x3b324b, 105, 2);
+    }
+    // Stone cemetery wall, iron fence, and small uneven graves.
+    rect(0, 419, 960, 61, 0x262131, 205);
+    rect(0, 414, 960, 5, 0x574a60, 174);
+    for (let x = 0; x < 960; x += 33) {
+      rect(x, 421, 30, 1, 0x65566c, 110);
+      rect(x + 14, 430, 1, 14, 0x100e19, 110);
+    }
+    for (let x = 20; x < 960; x += 47 + H(x, 3, 24) % 17) {
+      const top = 379 + H(x, 8, 25) % 24, w = 10 + H(x, 9, 26) % 7;
+      poly([x, 418, x, top + 5, x + w / 2, top, x + w, top + 5, x + w, 418], 0x4c4057, 196);
+      rect(x + 2, top + 10, w - 4, 1, 0x83718a, 118);
+      if (H(x, 12, 27) % 3 === 0) {
+        rect(x + w / 2 - 1, top - 8, 3, 20, 0x61516c, 153);
+        rect(x + w / 2 - 6, top - 2, 13, 3, 0x61516c, 153);
+      }
+    }
+    for (let x = 6; x < 960; x += 14) {
+      const top = 338 + H(x, 4, 28) % 8;
+      rect(x, top, 2, 77, 0x5c4e67, 145);
+      poly([x - 2, top + 3, x + 1, top - 7, x + 4, top + 3], 0x87748d, 155);
+    }
+    rect(0, 368, 960, 2, 0x605169, 160);
+    rect(0, 402, 960, 2, 0x4a3d54, 160);
+    // Foreground tree silhouettes frame the path, with crooked tapering limbs.
+    for (const [x, top, lean, size] of [[91, 193, -28, 1], [251, 226, 20, .8], [610, 183, -22, 1.15], [871, 214, 25, .9]]) {
+      const tx = x + lean;
+      poly([x - 14 * size, 446, x + 13 * size, 446, x + 6, 355, tx + 4, top,
+        tx - 4, top + 12, x - 6, 342], 0x191722, 229);
+      line(x - 3, 345, tx - 2, top + 10, 0x6d5b72, 116, 2);
+      for (const [dy, reach, up] of [[63, -76, 44], [79, 67, 52], [105, -56, 34], [133, 83, 40]]) {
+        const by = top + dy;
+        line(tx + (x - tx) * .35, by, tx + reach, by - up, 0x201b2a, 224, 5);
+        line(tx + reach, by - up, tx + reach + (reach < 0 ? -20 : 20), by - up - 26, 0x332a3c, 190, 2);
+        line(tx + reach * .7, by - up * .65, tx + reach * .9, by - up * 1.45, 0x332a3c, 150, 2);
+      }
+      for (let i = 0; i < 6; i++) {
+        const yy = 305 + i * 16;
+        line(x - 4, yy, x - 13 - i % 3 * 3, yy + 11, 0x55475e, 125);
+      }
+    }
+    // A crooked mausoleum provides a focal point without blocking the cloud layer.
+    poly([423, 420, 423, 345, 435, 327, 439, 309, 486, 288, 532, 309, 539, 330,
+      551, 345, 551, 420], 0x30293c, 226);
+    poly([414, 341, 486, 280, 561, 340, 551, 348, 486, 294, 425, 348], 0x574a63, 221);
+    line(421, 339, 486, 286, 0x9d87a0, 166, 2);
+    line(486, 286, 554, 341, 0x9d87a0, 166, 2);
+    poly([460, 418, 460, 358, 486, 335, 511, 358, 511, 418], 0x14111d, 232);
+    line(462, 359, 486, 337, 0x82708a, 176, 2);
+    line(486, 337, 509, 359, 0x82708a, 176, 2);
+    rect(485, 345, 2, 71, 0x54465f, 150);
+    for (let x = 438; x < 544; x += 21) {
+      rect(x, 365, 13, 2, 0x65566d, 135);
+      rect(x + 3, 386, 10, 1, 0x191521, 150);
+    }
+    return { width: p.width, height: p.height, color: p.pixels, alpha: p.alpha };
+  }
+  const layouts = {
+    bell: {
+      ground: [{x:0,y:282,w:310},{x:435,y:286,w:220},{x:700,y:278,w:120},
+        {x:920,y:280,w:310},{x:1335,y:282,w:265}],
+      shelves: [{x:292,y:247,w:95},{x:385,y:207,w:100},{x:515,y:182,w:130},
+        {x:640,y:205,w:120},{x:785,y:233,w:105},{x:880,y:205,w:105},
+        {x:1100,y:195,w:75},{x:1190,y:245,w:100},{x:1302,y:215,w:115}],
+      route: [[40,282,'walk'],[270,282,'jump',32],[335,247,'walk'],[355,247,'jump',38],
+        [435,207,'walk'],[465,207,'jump',35],[550,182,'walk'],[600,182,'jump',35],
+        [675,205,'walk'],[720,205,'jump',34],[815,233,'walk'],[860,233,'jump',33],
+        [945,280,'walk'],[1120,280,'jump',32],[1215,245,'walk'],[1250,245,'jump',38],
+        [1335,215,'walk'],[1380,215,'jump',30],[1480,282,'walk'],[1550,282,'end']],
+    },
+    thorn: {
+      ground: [{x:0,y:282,w:400},{x:560,y:289,w:145},
+        {x:875,y:281,w:365},{x:1450,y:282,w:150}],
+      shelves: [{x:352,y:251,w:105},{x:455,y:215,w:100},{x:570,y:243,w:105},
+        {x:690,y:205,w:130},{x:807,y:248,w:90},{x:980,y:227,w:115},
+        {x:1210,y:247,w:110},{x:1325,y:210,w:110},{x:1400,y:247,w:80}],
+      route: [[40,282,'walk'],[340,282,'jump',31],[400,251,'walk'],[430,251,'jump',37],
+        [500,215,'walk'],[535,215,'jump',34],[610,243,'walk'],[650,243,'jump',40],
+        [735,205,'walk'],[790,205,'jump',35],[855,248,'walk'],[880,248,'jump',31],
+        [975,281,'walk'],[1180,281,'jump',32],[1245,247,'walk'],[1290,247,'jump',39],
+        [1365,210,'walk'],[1400,210,'jump',33],[1480,282,'walk'],[1550,282,'end']],
+    },
+  };
+  function terrain(kind, layout) {
+    const p = painter(1600, 320), { rect, line, poly, pixel } = p;
+    const forest = kind === 'thorn';
+    function cap(x, y, w, seed) {
+      rect(x, y + 2, w, 4, forest ? 0x4e4557 : 0x60536b);
+      for (let xx = x; xx < x + w;) {
+        const cw = Math.min(x + w - xx, 12 + H(xx, y, seed) % 12);
+        const tone = forest ? [0x6b6070,0x766a7c,0x62586c] : [0x837589,0x8e8093,0x796d82];
+        rect(xx + 1, y, Math.max(1,cw - 2), 3, tone[H(xx,y,seed+1)%3]);
+        rect(xx + 2, y - 1, Math.max(1,cw - 5), 1, forest ? 0x9b8b9f : 0xb5a3b4, 190);
+        if (H(xx,y,seed+2)%4===0) rect(xx+3,y-1,3,1,0x4e4359);
+        rect(xx+cw-1,y+1,1,4,0x30283a);
+        xx += cw;
+      }
+      rect(x,y+6,w,2,0x251e30);
+    }
+    for (const {x,y,w} of layout.ground) {
+      rect(x,y+5,w,320-y,forest ? 0x25202e : 0x2c2435);
+      if (forest) {
+        // Root-laced earth and old grave stones, with an uneven lower silhouette.
+        for (let xx=x+6;xx<x+w-4;xx+=18+H(xx,y,3)%15) {
+          const dep=12+H(xx,y,4)%19;
+          poly([xx,y+7,xx+7,y+7,xx+4,y+dep,xx+10,y+dep+6,xx+8,y+dep+8,
+            xx+1,y+dep+2],0x4b3d50,202);
+          line(xx+2,y+12,xx+5,y+dep,0x7a677e,120);
+          if(H(xx,y,5)%3===0) line(xx+8,y+dep,xx+15,y+dep+5,0x65556a,160);
+        }
+        for (let xx=x+17;xx<x+w-9;xx+=33) {
+          rect(xx,y+9,1,7,0x78677a,115);
+          rect(xx-2,y+14,7,1,0x16121e,160);
+        }
+      } else {
+        // Tower approach: weathered ashlar, narrow joints and a darker foundation.
+        for (let yy=y+8,row=0;yy<320;yy+=9,row++)
+          for(let xx=x-8+(row%2)*14;xx<x+w;xx+=28) {
+            const left=Math.max(x+2,xx),right=Math.min(x+w-2,xx+26);
+            if(right<=left)continue;
+            rect(left,yy,right-left,7,[0x3c3247,0x473a4e,0x342c40][H(xx,yy,8)%3]);
+            rect(left+2,yy,Math.max(0,right-left-5),1,0x6d5c72,135);
+            rect(right,yy+1,1,6,0x1d1829);
+            rect(left,yy+7,right-left,1,0x1d1829);
+            if(H(xx,yy,9)%4===0)line(left+7,yy+2,left+4,yy+5,0x1b1726,170);
+          }
+      }
+      cap(x,y,w,17);
+      rect(x,y+7,2,320-y,forest?0x65566e:0x8e7892,140);
+      rect(x+w-3,y+7,3,320-y,0x17131f);
+      for(let xx=x+7;xx<x+w-5;xx+=11)if(H(xx,y,27)%5===0) {
+        rect(xx,y-3,4,2,forest?0x4c4055:0x5b4e62);
+        pixel(xx+2,y-4,forest?0x8c7a8f:0xa08ba3,155);
+      }
+    }
+    for (const {x,y,w} of layout.shelves) {
+      if (forest) {
+        // Old timber walkways are held by exposed root forks.
+        poly([x,y+4,x+4,y+4,x+w-4,y+4,x+w,y+7,x+w-5,y+15,x+5,y+15],0x211a29);
+        rect(x+2,y+5,w-4,8,0x493949);
+        for(let xx=x+3;xx<x+w-3;xx+=12+H(xx,y,7)%5) {
+          const cw=Math.min(13,x+w-3-xx);
+          rect(xx,y+4,cw-1,6,0x655265);
+          rect(xx+2,y+4,Math.max(0,cw-5),1,0x9a8496,170);
+          rect(xx+cw-1,y+4,2,7,0x241b2d);
+          if(H(xx,y,8)%3===0)pixel(xx+5,y+8,0xb59bae,135);
+        }
+        line(x+12,y+14,x+25,y+29,0x403448,215,3);
+        line(x+w-13,y+14,x+w-28,y+27,0x403448,215,3);
+        line(x+25,y+29,x+35,y+35,0x665369,160,2);
+        line(x+w-28,y+27,x+w-40,y+34,0x665369,160,2);
+        for(const cx of [x+8,x+w-10])for(let yy=y+14;yy<y+30;yy+=5)rect(cx,yy,1,3,0x77677d,150);
+      } else {
+        // Broken masonry bridge with stepped stone corbels.
+        poly([x,y+4,x+4,y+2,x+w-4,y+2,x+w,y+5,x+w-3,y+17,x+3,y+17],0x211a2b);
+        rect(x+3,y+5,w-6,9,0x504357);
+        for(let xx=x+4;xx<x+w-4;xx+=18+H(xx,y,12)%8) {
+          const cw=Math.min(18,x+w-4-xx);
+          rect(xx+1,y+6,cw-2,6,H(xx,y,13)%2?0x5d4e63:0x53465a);
+          rect(xx+cw-2,y+6,1,7,0x2a2233);
+          rect(xx+3,y+7,Math.max(0,cw-6),1,0x8c7891,155);
+        }
+        cap(x,y,w,33);
+        rect(x+5,y+14,w-10,3,0x17131f);
+        for(const bx of [x+17,x+w-24]) {
+          rect(bx,y+17,8,3,0x4a3c52);rect(bx+1,y+20,6,3,0x3c3046);
+          rect(bx+2,y+23,4,3,0x30263a);
+        }
+        for(const cx of [x+9,x+w-11])for(let yy=y+17;yy<y+29;yy+=4)rect(cx,yy,1,2,0x8c7790,145);
+      }
+    }
+    return { width:p.width,height:p.height,pixels:p.pixels,alpha:p.alpha };
+  }
+  function create(kind) {
+    if (!layouts[kind]) throw new Error(`Unknown map: ${kind}`);
+    const layout = layouts[kind];
+    const ground = layout.ground.map(x=>({...x})), shelves=layout.shelves.map(x=>({...x}));
+    const route=layout.route.map(([x,y,kind,arc])=>({x,y,kind,arc}));
+    const solids=[...ground,...shelves], speed=145, lengths=[];
+    let duration=0;
+    for(let i=0;i<route.length-1;i++) {const d=Math.max(.25,(route[i+1].x-route[i].x)/speed);lengths.push(d);duration+=d;}
+    function autoPose(time) {
+      let t=((time%duration)+duration)%duration;
+      for(let i=0;i<lengths.length;i++) {
+        if(t<=lengths[i]||i===lengths.length-1) {
+          const a=route[i],b=route[i+1],u=Math.min(1,t/lengths[i]);
+          return {x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u-(a.kind==='jump'?Math.sin(Math.PI*u)*a.arc:0),jumping:a.kind==='jump'};
+        }
+        t-=lengths[i];
+      }
+      return {x:40,y:282,jumping:false};
+    }
+    const architecture={render:kind==='bell'?bellArchitecture:thornArchitecture};
+    const platforms={WIDTH:1600,HEIGHT:320,VIEW_W:480,VIEW_H:320,ground,shelves,solids,route,render:()=>terrain(kind,layout),autoPose,duration};
+    return {architecture,platforms};
+  }
+  globalThis.AlternateScenes={create};
+})();
+
+const scene = AlternateScenes.create('bell'); const CathedralArchitecture = scene.architecture; const CathedralPlatforms = scene.platforms;
+var PFX=(()=>{var Ht=Object.defineProperty;var Ko=Object.getOwnPropertyDescriptor;var Qo=Object.getOwnPropertyNames;var Yo=Object.prototype.hasOwnProperty;var Zo=(o,t)=>{for(var n in t)Ht(o,n,{get:t[n],enumerable:!0})},Xo=(o,t,n,a)=>{if(t&&typeof t=="object"||typeof t=="function")for(let e of Qo(t))!Yo.call(o,e)&&e!==n&&Ht(o,e,{get:()=>t[e],enumerable:!(a=Ko(t,e))||a.enumerable});return o};var Vo=o=>Xo(Ht({},"__esModule",{value:!0}),o);var wn={};Zo(wn,{MATERIALS:()=>zt,STAND:()=>Ct,WEAPONS:()=>Jt,delWeapon:()=>Jo,fitSwing:()=>zo,posed:()=>Eo,posedParts:()=>Ro,setWeapon:()=>Bo,shortfall:()=>Io,skeleton:()=>vo});var Dn=Math.PI*2;var $o=(o,t,n)=>255<<24|(n&255)<<16|(t&255)<<8|o&255;function U(o){if(typeof o=="number")return o;let t=o.replace("#","");t.length===3&&(t=t[0]+t[0]+t[1]+t[1]+t[2]+t[2]);let n=parseInt(t.slice(0,6),16);return $o(n>>16&255,n>>8&255,n&255)}var To=o=>o.map(U);var tn={fire:["#1f0b10","#4a1118","#8c1d1c","#cc3a1a","#f2701f","#ffae35","#ffe27a","#fff8d6"],ember:["#1a0a0e","#3d1012","#701a14","#a8301a","#e0561e","#ff8a2a","#ffc46a"],lava:["#14060a","#380a10","#6e1210","#ac2410","#e8501a","#ff8c2a","#ffd25a"],smoke:["#0e0c12","#1d1a22","#2e2a35","#433e4b","#5c5664","#7b7484","#a39cab"],dust:["#1c1610","#33281c","#4f3f2c","#6e5a40","#927a58","#b89f78","#dcc8a2"],ice:["#0c1430","#162c5c","#1f4f94","#2f7fcc","#58b4ec","#9bdcff","#d8f4ff","#ffffff"],water:["#081830","#0e2e5a","#14508c","#1c76bc","#36a2e0","#78ccf4","#c4ecff","#ffffff"],electric:["#0a0f2e","#172a78","#2550d0","#3f8cff","#7cc8ff","#c8f0ff","#ffffff"],volt:["#24160a","#5e3a0c","#a8680f","#e8a218","#ffd23c","#fff08a","#ffffff"],poison:["#0d1a0c","#173a14","#265e18","#3f8a1e","#6cb82a","#a8e04a","#e0ff8a"],holy:["#2a1c08","#5a3e10","#9a6c18","#d8a428","#ffd84a","#fff09a","#fffbe6","#ffffff"],heal:["#08201a","#0f3f2c","#17663e","#24924e","#3ec466","#7ee88a","#c8ffc4","#ffffff"],arcane:["#140a26","#2b1252","#481c88","#6b2cc0","#9a48ec","#c684ff","#ecc8ff","#ffffff"],shadow:["#050308","#0f0a18","#1c1230","#2c1a4a","#432468","#5e3290","#8048b8","#a970e0"],blood:["#14040a","#3a0a14","#6a101c","#a01824","#d42a30","#ff5a50","#ff9a8a"],earth:["#140e0a","#2a1e14","#47321e","#69492a","#8e6638","#b88a52","#dcb47c"],stone:["#0e0e12","#1c1c24","#2c2c38","#42424f","#5c5c6b","#7d7d8c","#a4a4b2","#d0d0da"],gold:["#1e1206","#4a2c08","#86520c","#c48412","#f0b424","#ffe066","#fff6c4","#ffffff"],leaf:["#0c1a0e","#163418","#225224","#357530","#4f9a3a","#7cc048","#b4e070","#e4ffb0"],wood:["#160c06","#2e1a0c","#4a2c14","#6a421e","#8e5c2c","#b47c40","#d8a464"],metal:["#0c0e14","#1c2230","#2e3648","#4a5468","#6e7a90","#9aa6ba","#d0d8e6","#ffffff"],bone:["#1a1814","#3a352c","#5e5648","#8a806c","#b8ad96","#e4dcc8","#fffaf0"],neon:["#1a0516","#3d0a33","#701560","#b0228f","#f53cd1","#ff86e6","#ffd2f6","#ffffff"],cyber:["#041418","#08303a","#0c5260","#108088","#18b4b0","#4ce8d8","#b4fff0","#ffffff"],matrix:["#020a04","#05200c","#0a3c16","#106624","#1a9a34","#3cd650","#a4ffa8","#e8ffe8"],candy:["#ff4a5a","#ff9a2a","#ffe03c","#5ad84a","#3cc8ff","#7a6cff","#f53cd1"],night:["#07060d","#0c0a18","#131026","#1b1734","#241f44","#2f2956"]},yn=Object.fromEntries(Object.entries(tn).map(([o,t])=>[o,To(t)])),Nn=U("#ffffff"),Cn=U("#000000"),An=U("#0b0a10"),Bn=U("#f53cd1");var wo=["....kkkkk...","..kkhhhhhk..",".khhhhhhhhk.",".khhhhhhhhhk",".khhssssshhk",".khsessesshk",".khsessesshk","..ksssssssk.","...kkSSSkk..","..kttttttk..",".kttTttTttk.",".ksttTTttsk.",".kstttttttk.","..kbbbbbbk..","..kppkkppk..","..kppk.kppk.","..kppk.kppk.","..koook.kook","..kkkkk.kkkk"],on={k:"#17121f",h:"#7a4128",s:"#f3c49d",S:"#c98b6c",e:"#17121f",t:"#5f6f94",T:"#46536f",b:"#8a5a32",p:"#38334a",o:"#6a4030",H:"#a35d34",w:"#ffffff",m:"#a3564a",g:"#e8c060",L:"#7f90b6",O:"#8f5a3f",P:"#4b4560",c:"#f53cd1",C:"#ff8fe6",D:"#a31f8a"},_t={k:"#0e0c14",A:"#e4e6ec",B:"#b6b9c3",C:"#868995",D:"#5c5e6a",E:"#6e707c",F:"#4b4d58",G:"#34353f",J:"#2a2b33",m:"#f53cd1"},bo=["...........kkk..........","..........kAABk.........",".........kAAABJk........",".........kABBJJk........",".........kBBBJCDk.......",".........kBCJDDDk.......",".........kkJJJDk........",".......kkkkABBJCkk......","......kAABCJBCCCkDk.....","......kABBCJCCCmDkDk....","......kBBCDDJCDDDkDk....","......kABCDJDDDDDkk.....",".....kAABDkDDDDJkk......",".....kABCDkDDJJGkk......",".....kABCkJJJGGGkk......","....kJJCDkFFFGGGk.......","....kAJJDkJJJGGGk.......","....kJCJJkABBJGGk.......",".....kJCCkBBCDJJJk......",".....kCCCJBBCDJJDk......",".....kCCCDJCCDkJDDk.....","......kCDDJBCDkDDDk.....",".......kDJJJCDkDDDkk....",".......kJBCJCDkDDDkk....",".......kBDJBCDkCDDkk....","........kJJBCDkCDDk.....","........kBBBCDkCCDDk....","........kBBBCDkCCDDk....",".........kBBCDkJDDDk....","........kBJJJJkCJJJk....","........kBBCCDkCCDDk....","........kBBCDDkCDDk.....","........kBBCDkCCDDk.....","........kBCCDkCCDDk.....","........kBCDDkCDDDk.....",".......kJBCJkkkDJkkkk...",".......kAJJAAAAkCCCCCk..","........kkkkkkkkkkkkk..."];function xo(o,t=1){let n=o.length*t,a=o[0].length*t,e=new Uint8Array(a*n);return o.forEach((l,d)=>[...l].forEach((k,M)=>{if(k!==".")for(let x=0;x<t*t;x++)e[(d*t+(x/t|0))*a+M*t+x%t]=1})),{w:a,h:n,data:e}}var Pn={1:xo(wo,1),2:xo(bo,1)};function Mo(o,t){let n=o[0].length,a=new Uint32Array(n*o.length);return o.forEach((e,l)=>[...e].forEach((d,k)=>a[l*n+k]=d==="."?0:U(t[d]))),a}var On={1:Mo(wo,on),2:Mo(bo,_t)};var G=Object.fromEntries(Object.entries(_t).map(([o,t])=>[o,U(t)>>>0])),Kt=G.k,nn=G.J,en=G.m,an=[G.A,G.B,G.C,G.D],fn=[G.E,G.F,G.G,G.G],K=Math.PI/180,Do=24,sn=38,j=(o,t)=>[o[0]+t[0],o[1]+t[1],o[2]+t[2]],I=(o,t)=>[o[0]-t[0],o[1]-t[1],o[2]-t[2]],W=(o,t)=>[o[0]*t,o[1]*t,o[2]*t],wt=(o,t)=>o[0]*t[0]+o[1]*t[1]+o[2]*t[2],bt=(o,t)=>[o[1]*t[2]-o[2]*t[1],o[2]*t[0]-o[0]*t[2],o[0]*t[1]-o[1]*t[0]],H=o=>Math.hypot(o[0],o[1],o[2]),z=o=>W(o,1/(H(o)||1e-6)),$=o=>{let t=Math.cos(o),n=Math.sin(o);return[t,0,n,0,1,0,-n,0,t]},pt=o=>{let t=Math.cos(o),n=Math.sin(o);return[t,-n,0,n,t,0,0,0,1]},at=(o,t)=>{let n=new Array(9);for(let a=0;a<3;a++)for(let e=0;e<3;e++)n[a*3+e]=o[a*3]*t[e]+o[a*3+1]*t[3+e]+o[a*3+2]*t[6+e];return n},P=(o,t)=>[o[0]*t[0]+o[1]*t[1]+o[2]*t[2],o[3]*t[0]+o[4]*t[1]+o[5]*t[2],o[6]*t[0]+o[7]*t[1]+o[8]*t[2]],rn=(o,t)=>[o[0]*t[0]+o[3]*t[1]+o[6]*t[2],o[1]*t[0]+o[4]*t[1]+o[7]*t[2],o[2]*t[0]+o[5]*t[1]+o[8]*t[2]],cn=o=>Math.max(0,Math.min(1,o)),A={pelvis:19.7,spine1:2.8,spine2:4.6,shoulderUp:2.5,shoulderOut:5.9,neckUp:4,headUp:3.1,hipDown:1.1,hipOut:2.8,thigh:8.6,shin:8.3,upper:7.6,fore:7.4,turn:36*K},Ct={lean:0,crouch:0,yaw:0,fx:-3,fy:-15,bx:5,by:-15,ffx:-2,ffy:-4,fbx:3,fby:-4};function yt(o,t,n,a,e){let l=I(t,o),d=H(l),k=n+a-.02;d>k&&(l=W(l,k/d),d=k);let M=z(l),x=(n*n-a*a+d*d)/(2*d),s=Math.sqrt(Math.max(0,n*n-x*x)),i=I(e,W(M,wt(e,M)));return i=H(i)<1e-4?z(bt(M,[0,0,1])):z(i),{joint:j(o,j(W(M,x),W(i,s))),end:j(o,l),u:M,v:i}}function V(o,t){return{t:o,R:t}}function X(o,t,n){let a=z(I(t,o)),e=I(n,W(a,wt(n,a)));e=H(e)<1e-4?z(bt(a,[0,0,1])):z(e);let l=bt(a,e);return V(o,[a[0],e[0],l[0],a[1],e[1],l[1],a[2],e[2],l[2]])}var mo=o=>Jt[o];function Wt(o){var Vt,$t,Tt,to,oo,no,eo,ao,fo,so,ro,co;let t={...Ct,...o},n=t.lean,a=t.weapon&&mo(t.weapon),e=t.offWeapon&&mo(t.offWeapon),l=(Vt=t.sa)!=null?Vt:0,d=($t=t.wl)!=null?$t:1,k=Math.sqrt(Math.max(0,1-d*d))*((Tt=t.wz)!=null?Tt:1),M=[Math.cos(l)*d,-Math.sin(l)*d,k],x=[-Math.sin(l),-Math.cos(l),0],s=!!(t.two&&a),i=(to=t.fz)!=null?to:s?3:4.5,p=(t.fx-Ct.fx)/24,f=s?0:(t.bx-Ct.bx)/22,h=A.turn+(p>=0?-44*K*Math.min(1,p):28*K*Math.min(1,-p*1.8));h+=(f>0?34*K*Math.min(1,f):0)+((oo=t.twist)!=null?oo:0)*4*K,t.turn!==void 0&&(h=t.turn);let b=A.turn+(h-A.turn)*.45,g=Math.atan2(n,13),F=at(pt(-g*.25),$(-b)),w=at(pt(-g),$(-h)),N=[t.ffx,-t.ffy-1.8,(no=t.fzz)!=null?no:2.4],c=[t.fbx,-t.fby-1.8,(eo=t.bzz)!=null?eo:-2.4],m=[n*.2,A.pelvis-t.crouch,0],u=E=>j(m,P(F,[0,-A.hipDown,E*A.hipOut])),D=(A.thigh+A.shin)*.995;for(let[E,v]of[[1,N],[-1,c]]){let R=u(E),S=R[0]-v[0],Z=R[2]-v[2],dt=S*S+Z*Z;if(dt<D*D){let Ft=v[1]+Math.sqrt(D*D-dt);R[1]>Ft&&(m=[m[0],m[1]-(R[1]-Ft),m[2]])}}let y=j(m,[Math.sin(g*.45)*A.spine1,Math.cos(g*.45)*A.spine1,0]),J=j(y,[Math.sin(g)*A.spine2,Math.cos(g)*A.spine2,0]),O=j(J,P(w,[0,A.neckUp,0])),rt=A.turn*.9+(h-A.turn)*.35,ct=g*.35+((ao=t.hy)!=null?ao:0)*7*K,jt=((fo=t.hx)!=null?fo:0)*7*K,nt=at(pt(-ct-jt),$(-rt)),Dt=j(O,P(nt,[.15,A.headUp,0])),Qt=(E,v)=>{let R=j(J,P(w,[0,A.shoulderUp,E*A.shoulderOut])),S=I(v,R),Z=H(S);return j(R,W(z(S),Math.min(1.8,Math.max(0,Z-11)*.35)))},qt=[t.fx,-t.fy,i],Gt=s?[t.fx+M[0]*a.two,-t.fy+M[1]*a.two,i+M[2]*a.two]:[t.bx,-t.by,(so=t.bz)!=null?so:t.armsFront?5.5:-4.5],it=Qt(1,qt),ht=Qt(-1,Gt),Yt=(E,v,R,S)=>{let Z=cn((v[1]-R[1]+2)/10),dt=[-.55+Z*1.1,-1+Z*.9,E*(.45+Z*.5)];if(!S)return dt;let Ft=z(I(v,R)),io=dt,ho=1/0;for(let Ut=0;Ut<16;Ut++){let lo=Ut/16*Math.PI*2,ko=z(bt(Ft,[.3,1,.2])),Ho=bt(Ft,ko),Lt=j(W(ko,Math.cos(lo)),W(Ho,Math.sin(lo))),po=yt(R,v,A.upper,A.fore,Lt),_o=z(I(po.end,po.joint)),uo=Math.abs(wt(_o,S))*.7+(1-wt(z(dt),Lt))*.55;uo<ho&&(ho=uo,io=Lt)}return io},Wo=a?a.across?x:M:null,qo=s?a.across?x:M:e?[Math.cos((ro=t.sb)!=null?ro:Math.PI),-Math.sin((co=t.sb)!=null?co:Math.PI),0]:null,Go=t.enx!==void 0?[t.enx-it[0],-t.eny-it[1],.5]:Yt(1,qt,it,Wo),So=t.efx!==void 0?[t.efx-ht[0],-t.efy-ht[1],-.5]:Yt(-1,Gt,ht,qo),lt=yt(it,qt,A.upper,A.fore,Go),kt=yt(ht,Gt,A.upper,A.fore,So),Zt=E=>P(F,[1,0,E*.35]),mt=u(1),gt=u(-1),Uo=t.knx!==void 0?[t.knx-mt[0],-t.kny-mt[1],.35]:Zt(1),Lo=t.kfx!==void 0?[t.kfx-gt[0],-t.kfy-gt[1],-.35]:Zt(-1),Q=yt(mt,N,A.thigh,A.shin,Uo),Y=yt(gt,c,A.thigh,A.shin,Lo),Pt=E=>{let v=b*.6+E*8*K;return[Math.cos(v),0,Math.sin(v)]},St={pelvis:V(m,F),waist:V(y,at(pt(-g*.6),$(-(h+b)/2))),chest:V(J,w),head:V(Dt,nt),neck:V(O,nt),upperN:X(it,lt.joint,lt.v),foreN:X(lt.joint,lt.end,lt.v),upperF:X(ht,kt.joint,kt.v),foreF:X(kt.joint,kt.end,kt.v),thighN:X(mt,Q.joint,Q.v),shinN:X(Q.joint,Q.end,Q.v),thighF:X(gt,Y.joint,Y.v),shinF:X(Y.joint,Y.end,Y.v)},Xt=(E,v,R,S)=>E===void 0?S?-55*K:0:Math.atan2(-v-R[1],E-R[0])-Math.atan2(-1.1,4.6);return St.footN=V(Q.end,at($(-Math.atan2(Pt(1)[2],Pt(1)[0])),pt(Xt(t.tnx,t.tny,Q.end,t.toeF)))),St.footF=V(Y.end,at($(-Math.atan2(Pt(-1)[2],Pt(-1)[0])),pt(Xt(t.tfx,t.tfy,Y.end,t.toeB)))),{B:St,W:a,OW:e,q:t,axis:M,side:x,armN:lt,armF:kt,legN:Q,legF:Y,sN:it,sF:ht,hipN:mt,hipF:gt,turn:h}}var B=300,_=240,tt=150,ot=180,T=new Float32Array(B*_),yo=new Float32Array(B*_),q=new Int8Array(B*_),ft=new Int8Array(B*_),No=new Int8Array(B*_),hn=new Float32Array(B*_),ln=new Float32Array(B*_),xt=new Uint32Array(B*_),st=[],Co=z([-.55,.72,.5]),Et=!1,vt=!1,At=0,go=0,Rt=0,Ao=["pelvis","waist","chest","head","neck","upperN","foreN","upperF","foreF","thighN","shinN","thighF","shinF","footN","footF"];function Bt(o,t,n,a,e,l,d,k){if(!(Rt&&a!==Rt)){if(q[o]===0)st.push(o);else if(t<=T[o])return;T[o]=t,yo[o]=n,q[o]=a,ft[o]=e,No[o]=At,hn[o]=l,ln[o]=d,xt[o]=k}}function Nt(o,t,n,a){let e=Math.floor(o[0]-t),l=Math.ceil(o[0]+t),d=Math.floor(o[1]-t),k=Math.ceil(o[1]+t);for(let M=d;M<=k;M++)for(let x=e;x<=l;x++){let s=x-o[0],i=M-o[1],p=s*s+i*i;if(p>t*t||Et&&M<1.5)continue;let f=Math.sqrt(t*t-p),h=[s/t,i/t,f/t],b=(ot-M)*B+(tt+x);Bt(b,o[2]+f,wt(h,Co),n,a,x,M,0)}}function et(o,t,n,a,e,l,d=0){let k=Math.max(2,Math.ceil(H(I(t,o))/.4));for(let M=0;M<=k;M++){let x=M/k;Nt(j(o,W(I(t,o),x)),n+(a-n)*x+d*Math.sin(x*Math.PI),e,l)}}function Ot(o,t,n,a,e){let l=Math.max(n[0],n[1],n[2]),d=Math.floor(o[0]-l),k=Math.ceil(o[0]+l),M=Math.floor(o[1]-l),x=Math.ceil(o[1]+l),s=[t[0],t[3],t[6],t[1],t[4],t[7],t[2],t[5],t[8]],i=[1/(n[0]*n[0]),1/(n[1]*n[1]),1/(n[2]*n[2])],p=new Array(9);for(let f=0;f<3;f++)for(let h=0;h<3;h++)p[f*3+h]=t[f*3]*i[0]*t[h*3]+t[f*3+1]*i[1]*t[h*3+1]+t[f*3+2]*i[2]*t[h*3+2];for(let f=M;f<=x;f++)for(let h=d;h<=k;h++){if(Et&&f<1.5)continue;let b=h-o[0],g=f-o[1],F=p[8],w=2*(p[2]*b+p[5]*g),N=p[0]*b*b+2*p[1]*b*g+p[4]*g*g-1,c=w*w-4*F*N;if(c<0)continue;let m=(-w+Math.sqrt(c))/(2*F),u=z([p[0]*b+p[1]*g+p[2]*m,p[3]*b+p[4]*g+p[5]*m,p[6]*b+p[7]*g+p[8]*m]);Bt((ot-f)*B+(tt+h),o[2]+m,wt(u,Co),a,e,h,f,0)}}var C={pelvis:1,waist:2,chest:3,neck:4,head:5,face:6,upperN:7,elbowN:8,foreN:9,handN:10,upperF:11,elbowF:12,foreF:13,handF:14,thighN:15,kneeN:16,shinN:17,footN:18,thighF:19,kneeF:20,shinF:21,footF:22,weapon:23,offWeapon:24},L=o=>{At=Ao.indexOf(o)};function kn(o){var g;let{B:t,armN:n,armF:a,legN:e,legF:l,sN:d,sF:k,hipN:M,hipF:x,turn:s}=o,i=F=>t[F],p=(g=o.q.thick)!=null?g:.72,f=F=>Math.max(.75,F*p);L("pelvis"),Ot(j(i("pelvis").t,P(i("pelvis").R,[0,-.2,0])),i("pelvis").R,[f(2.9),2.6,f(4.2)],C.pelvis,0),L("waist"),et(i("pelvis").t,i("chest").t,f(3),f(3.3),C.waist,1),L("chest"),Ot(j(i("chest").t,P(i("chest").R,[.2,.9,0])),i("chest").R,[f(3.4),4.2,f(5.5)],C.chest,0),L("neck"),et(i("neck").t,j(i("neck").t,P(i("head").R,[0,1.6,0])),f(1.25),f(1.15),C.neck,1),L("head"),Ot(i("head").t,i("head").R,[f(3.2),3.3,f(3)],C.head,0),Ot(j(i("head").t,P(i("head").R,[.85,-.45,0])),i("head").R,[f(2.5),2.7,f(2.4)],C.face,0);let h=(F,w,N,c,m,u,D,y,J)=>{go=F?1:0,L(y),Nt(N,f(2.5),c,0),et(N,w.joint,f(2.1),f(1.6),c,0),Nt(w.joint,f(1.45),m,1),L(J),et(w.joint,w.end,f(1.6),f(1.2),u,0,.15),Nt(w.end,f(1.9),D,0),go=0};h(!1,n,d,C.upperN,C.elbowN,C.foreN,C.handN,"upperN","foreN"),h(!0,a,k,C.upperF,C.elbowF,C.foreF,C.handF,"upperF","foreF");let b=(F,w,N,c,m,u,D,y,J,O)=>{L(y),et(N,w.joint,f(3.2),f(2.2),c,0),Nt(w.joint,f(1.9),m,1),L(J),et(w.joint,w.end,f(2.15),f(1.4),u,0,.4),L(O);let rt=i(O).R,ct=i(O).t;et(j(ct,P(rt,[-1.5,-.6,0])),j(ct,P(rt,[4.6,-1.1,0])),f(1.7),f(1.25),D,0)};b(!1,e,M,C.thighN,C.kneeN,C.shinN,C.footN,"thighN","shinN","footN"),b(!0,l,x,C.thighF,C.kneeF,C.shinF,C.footF,"thighF","shinF","footF")}function Fo(o,t,n,a){let e=bt(t,n),l=(d,k,M,x=0)=>{let s=o[0]+t[0]*d+n[0]*k+e[0]*x,i=o[1]+t[1]*d+n[1]*k+e[1]*x,p=o[2]+t[2]*d+n[2]*k+e[2]*x,f=Math.round(s),h=Math.round(i);if(vt&&h<0)return;let b=(ot-h)*B+(tt+f);b<0||b>=B*_||(At=-1,Bt(b,p+.05,2,a,2,f,h,M))};return l.at=(d,k)=>[o[0]+t[0]*d+n[0]*k,o[1]+t[1]*d+n[1]*k,o[2]+t[2]*d+n[2]*k],l.line=(d,k,M)=>{let x=Math.max(2,Math.ceil(H(I(k,d))/.4));for(let s=0;s<=x;s++){let i=j(d,W(I(k,d),s/x)),p=Math.round(i[0]),f=Math.round(i[1]);if(vt&&f<0)continue;let h=(ot-f)*B+(tt+p);h<0||h>=B*_||(At=-1,Bt(h,i[2]+.05,2,a,2,p,f,M))}},l}var r=Object.fromEntries(Object.entries({hi:"#ffffff",a:"#e8edf6",b:"#a4afc6",d:"#68748f",gold:"#ffd84a",goldD:"#b8862a",grip:"#7a3a2a",gripD:"#4a2018",wood:"#8a5a32",woodD:"#5a3820",dark:"#3a3448",darkD:"#262033",olive:"#58663f",oliveA:"#7d8c58",oliveD:"#3a4529"}).map(([o,t])=>[o,U(t)>>>0]));function It(o,t,n,a){for(let e=t;e<=t+n+.01;e+=.4){let l=e-t,d=l>n-5?Math.max(0,(n-l)/5*a):a;for(let k=-d;k<=d+.01;k+=.4)o(e,k,k<-a*.4?r.hi:k>a*.4?r.d:r.a)}}var ut=(o,t,n,a,e,l=.8)=>{for(let d=t;d<=n;d+=.4)for(let k=-l;k<=l+.01;k+=.4)o(d,k,k>.1?e:a)},Jt={sword:{two:-4.4,draw(o,t){let n=t.two?-6.5:-2.6;ut(o,n,2.2,r.grip,r.gripD);for(let a=-1.4;a<=1.4;a+=.4)o(n-.4,a,r.gold);for(let a=-4.6;a<=4.6;a+=.4)o(2.6,a,Math.abs(a)>3.8?r.goldD:r.gold),o(3,a,r.goldD);It(o,3.2,25,2.2)}},greatsword:{two:-4.8,draw(o){ut(o,-7.2,2.2,r.grip,r.gripD);for(let t=-1.8;t<=1.8;t+=.4)o(-7.6,t,r.gold);for(let t=-6.6;t<=6.6;t+=.4)o(2.6,t,Math.abs(t)>5.6?r.goldD:r.gold),o(3,t,r.goldD);It(o,3.2,31,3);for(let t=4;t<=28;t+=.4)o(t,0,r.b)}},dagger:{draw(o){ut(o,-2.4,1.8,r.grip,r.gripD);for(let t=-2.6;t<=2.6;t+=.4)o(2.2,t,r.goldD);It(o,2.6,10,1.3)}},spear:{two:-12,draw(o){ut(o,-18,36,r.wood,r.woodD,.5),It(o,36,11,2);for(let t=-2.4;t<=2.4;t+=.4)o(36,t,r.goldD)}},hammer:{two:-7,draw(o){for(let t of[-.8,0,.8])for(let n=-10;n<=18;n+=.4)for(let a=-.8;a<=.81;a+=.4)o(n,a,a>.1?r.woodD:r.wood,t);for(let t=18;t<=28;t+=.4)for(let n=-9;n<=9;n+=.4){let a=Math.abs(n)>7.4?n<0?r.a:r.d:t<20?r.hi:t>26.4?r.d:Math.abs(n)<2?r.gold:r.b;if(o(t,n,a,4.5),o(t,n,a,-4.5),t<18.4||t>27.6||Math.abs(n)>8.6)for(let e=-4;e<=4;e+=.4)o(t,n,n<0?r.a:t>27.6?r.d:r.b,e)}}},scythe:{two:-11,draw(o){ut(o,-16,31,r.dark,r.darkD,.5);for(let t=0;t<=28;t+=.4){let n=t/28,a=3.2*(1-n)+.3,e=31.5-n*n*12;for(let l=-a;l<=a;l+=.4)o(e+l,t+.8,l>a*.3?r.hi:l<-a*.4?r.d:r.b)}}},claw:{draw(o){for(let t of[-2.4,0,2.4])for(let n=2;n<=9.5;n+=.4){let a=(n-2)/7.5,e=t+a*a*1.8;o(n,e,a>.55?r.hi:r.a),a<.6&&o(n,e+.8,r.d)}}},bow:{across:!0,draw(o,t,n){for(let k=-1;k<=1.001;k+=.025){let M=k*17,x=6*(1-k*k)-1;o(x,M,Math.abs(k)>.85?r.goldD:r.wood),o(x+.8,M,r.woodD)}let a=o.at(-1,-17),e=o.at(-1,17),l=t.pull?n:o.at(-1,0),d=(k,M,x)=>{let s=Math.max(2,Math.ceil(H(I(M,k))/.4)),i=r.a;for(let p=0;p<=s;p++){let f=j(k,W(I(M,k),p/s)),h=Math.round(f[0]),b=Math.round(f[1]),g=(ot-b)*B+(tt+h);At=-1,Bt(g,f[2]+.05,2,C.weapon,2,h,b,x!=null?x:i)}};if(d(a,l),d(e,l),t.nocked){let k=l,M=o.at(13,0);d(k,M,r.wood);for(let x=9;x<=13;x+=.4)for(let s=-(13-x)*.45;s<=(13-x)*.45;s+=.4)o(x,s,r.hi)}}},pistol:{across:!0,draw(o){for(let t=-1;t<=9.5;t+=.4)for(let n=-4.2;n<=-2.4;n+=.4)o(t,n,n<-3.6?r.a:n>-2.9?r.d:r.b);for(let t=-1.2;t<=1.2;t+=.4)for(let n=-2.4;n<=2.4;n+=.4)o(t,n,r.gripD);o(9,-4.6,r.hi)}},launcher:{two:-9,draw(o){for(let t=-14;t<=22;t+=.4)for(let n=-6;n<=-1;n+=.4)o(t,n,n<-4.8?r.oliveA:n>-2.2?r.oliveD:Math.abs(t-3)<1.4?r.gold:r.olive);for(let t=-6.8;t<=-.2;t+=.4)o(22.4,t,r.b),o(-14.4,t,r.d)}},handle:{draw(o){ut(o,-2.6,6,r.grip,r.gripD);for(let t=-1.6;t<=1.6;t+=.4)o(-3,t,r.gold),o(6.4,t,r.gold)}}},zt={steel:[r.a,r.d,r.hi,r.b],gold:[r.gold,r.goldD,r.gold,r.goldD],wood:[r.wood,r.woodD,r.wood,r.woodD],grip:[r.grip,r.gripD,r.grip,r.gripD],dark:[r.dark,r.darkD,r.b,r.darkD],olive:[r.oliveA,r.oliveD,r.oliveA,r.olive]},dn=o=>zt[o]||zt.steel,pn=["from","to","r","len","w","half","at","i0","i1","k0","k1","bulge","point"];function un(o){let t=+o.scale||1,n=(o.parts||[]).map(e=>{if(t===1)return e;let l={...e};for(let d of pn)typeof l[d]=="number"&&(l[d]*=t);return l}),a={across:!!o.across,draw(e,l,d){var k,M,x;for(let s of n){let i=dn(s.m);if(s.t==="haft"){let p=(k=s.r)!=null?k:.8;for(let f=s.from;f<=s.to+.01;f+=.4)for(let h=-p;h<=p+.01;h+=.4)e(f,h,h>.1?i[1]:i[0])}else if(s.t==="blade"){let p=s.from,f=s.len,h=s.w,b=Math.min(f,(M=s.point)!=null?M:5),g=f<0?-1:1,F=Math.abs(f);for(let w=0;w<=F+.01;w+=.4){let N=p+g*w,c=w>F-b?Math.max(0,(F-w)/b*h):h;for(let m=-c;m<=c+.01;m+=.4)e(N,m,m<-h*.4?i[2]:m>h*.4?i[1]:i[0])}if(s.ridge)for(let w=1;w<=F-b*.6;w+=.4)e(p+g*w,0,i[3])}else if(s.t==="bar"){let p=s.half;for(let f=-p;f<=p+.01;f+=.4)e(s.at,f,Math.abs(f)>p-1?i[1]:i[0]),e(s.at+.4,f,i[1])}else if(s.t==="box"){let p=Math.min(s.i0,s.i1),f=Math.max(s.i0,s.i1),h=Math.min(s.k0,s.k1),b=Math.max(s.k0,s.k1);for(let g=p;g<=f+.01;g+=.4)for(let F=h;F<=b+.01;F+=.4)e(g,F,F<h+.7?i[2]:F>b-.7||g>f-.5?i[1]:i[0])}else if(s.t==="arc"){let p=s.half,f=s.bulge,h=(x=s.i0)!=null?x:-1;for(let w=-1;w<=1.001;w+=.025){let N=w*p,c=f*(1-w*w)+h;e(c,N,Math.abs(w)>.85?r.goldD:i[0]),e(c+.8,N,i[1])}let b=e.at(h,-p),g=e.at(h,p),F=l.pull?d:e.at(h,0);if(s.string!==0&&(e.line(b,F,r.a),e.line(g,F,r.a)),l.nocked){let w=e.at(h+14,0);e.line(F,w,r.wood);for(let N=h+10;N<=h+14;N+=.4)for(let c=-(h+14-N)*.45;c<=(h+14-N)*.45;c+=.4)e(N,c,r.hi)}}}}};return o.two!==void 0&&o.two!==null&&o.two!==""&&(a.two=+o.two*t),a}function Bo(o,t){Jt[o]=un(t),Mt.clear()}function Jo(o){delete Jt[o],Mt.clear()}function xn(o,t){let n=c=>c>=C.upperF&&c<=C.handF||c>=C.thighF&&c<=C.footF?1:0,a=(c,m)=>{let u=c>.8?0:c>.42?1:c>.08?2:3;return u=Math.min(3,u+n(m)),u},e=new Map;for(let c of st)e.set(c,a(yo[c],q[c]));for(let c of st){if(ft[c]===2)continue;let m=e.get(c),u=[0,0,0,0],D=!1;for(let y of[-1,1,-B,B]){let J=c+y;if(q[J]!==q[c]||!e.has(J))continue;let O=e.get(J);u[O]++,O===m&&(D=!0)}!D&&u.some(y=>y>0)&&e.set(c,u.indexOf(Math.max(...u)))}for(let c of st)ft[c]!==2&&(xt[c]=(ft[c]===1?fn:an)[e.get(c)]);let l=new Map;for(let c of st)for(let m of[1,B]){let u=c+m;if(q[u]===0||q[u]===q[c])continue;let D=T[c]<T[u]?c:u,y=Math.abs(T[c]-T[u]),J=ft[c]===2||ft[u]===2;if(ft[D]===2&&y<1)continue;J||y>2.2?l.set(D,Kt):l.has(D)||l.set(D,nn)}for(let[c,m]of l)xt[c]=m;let{B:d}=o,k=j(d.chest.t,P(d.chest.R,[3,1.6,-1.8]));if(P(d.chest.R,[1,0,0])[2]>.15){let c=(ot-Math.round(k[1]))*B+(tt+Math.round(k[0]));q[c]===C.chest&&(xt[c]=en)}let M=st.slice(),x=new Map;for(let c of M)for(let m of[-1,1,-B,B]){let u=c+m;q[u]===0&&!x.has(u)&&x.set(u,c)}let s=M.length+x.size,i={n:s,xs:new Int16Array(s),ys:new Int16Array(s),color:new Uint32Array(s),src:new Int16Array(s),ink:new Uint8Array(s),x0:0,y0:0,x1:0,y1:0},p=c=>{let m=No[c];if(m<0||!t)return-1;let u=Ao[m],D=d[u],y=t[u],J=c%B-tt,O=ot-(c/B|0),rt=[J,O,T[c]],ct=rn(D.R,I(rt,D.t)),jt=j(y.t,P(y.R,ct)),nt=Math.round(jt[0])+12,Dt=38-Math.round(jt[1]);return nt<0||Dt<0||nt>=Do||Dt>=sn?-1:Dt*Do+nt},f=0,h=1e9,b=1e9,g=-1e9,F=-1e9,w=(c,m,u,D)=>{let y=c%B-tt,J=(c/B|0)-ot;i.xs[f]=y,i.ys[f]=J,i.color[f]=m,i.src[f]=u,i.ink[f]=D?1:0,y<h&&(h=y),y>g&&(g=y),J<b&&(b=J),J>F&&(F=J),f++};for(let c of M)w(c,xt[c],p(c),xt[c]===Kt);for(let[c,m]of x)w(c,Kt,p(m),!0);let N=0;for(let c of M)N+=T[c];Object.assign(i,{x0:h,y0:b,x1:g,y1:F,z:M.length?N/M.length:0});for(let c of M)q[c]=0;return st.length=0,i}var jo=(o,t)=>{let n=$(-t),a=e=>P(n,e);for(let e of Object.values(o.B))e.t=a(e.t),e.R=at(n,e.R);for(let e of[o.armN,o.armF,o.legN,o.legF])e.joint=a(e.joint),e.end=a(e.end);o.sN=a(o.sN),o.sF=a(o.sF),o.hipN=a(o.hipN),o.hipF=a(o.hipF),o.axis=a(o.axis),o.side=a(o.side)},Po=null;function Oo(o){var l,d,k,M,x;let t=Wt(o),n=t.q,a=((l=n.yaw)!=null?l:0)+(n.face===-1?Math.PI:0);a&&jo(t,a);let e=((d=n.y)!=null?d:0)<-.5;if(Et=!e&&!!n.clip,vt=!e&&!!n.clip,kn(t),Et=!1,t.W){let s=Fo(t.armN.end,t.axis,t.side,C.weapon),i=(k=n.wg)!=null?k:0,p=(M=n.wk)!=null?M:0,f=s;(i||p)&&(f=(h,b,g,F)=>s(h+i,b+p,g,F),f.at=(h,b)=>s.at(h+i,b+p),f.line=s.line),t.W.draw(f,n,t.armF.end)}if(t.OW){let s=(x=n.sb)!=null?x:Math.PI,i=[Math.cos(s),-Math.sin(s),0],p=[-Math.sin(s),-Math.cos(s),0];if(a){let f=$(-a);i=P(f,i),p=P(f,p)}t.OW.draw(Fo(t.armF.end,i,p,C.offWeapon),n,t.armF.end)}return vt=!1,xn(t,Po)}Po=Wt({}).B;var Mt=new Map,Mn=o=>{var n;let t=((n=o.y)!=null?n:0)<-.5?"air,":"";for(let a of Object.keys(o).sort()){let e=o[a];e===void 0||a==="x"||a==="y"||a==="ghost"||(t+=a+(typeof e=="number"?Math.round(e*20):e)+",")}return t};function Io(o){let t=Wt(o),n=t.q,a=H(I(t.armN.end,[n.fx,-n.fy,t.armN.end[2]])),e=n.two?0:H(I(t.armF.end,[n.bx,-n.by,t.armF.end[2]]));return Math.max(a,e)}function Eo(o){let t=Mn(o),n=Mt.get(t);return n||(Mt.size>6e3&&Mt.clear(),Mt.set(t,n=Oo(o))),n}function vo(o){var F;let t=Wt(o),n=t.q,a=((F=n.yaw)!=null?F:0)+(n.face===-1?Math.PI:0);a&&jo(t,a);let{B:e,armN:l,armF:d,legN:k,legF:M,sN:x,sF:s,hipN:i,hipF:p}=t,f=(w,N)=>j(w.t,P(w.R,N)),h={pelvis:e.pelvis.t,waist:e.waist.t,chest:e.chest.t,neck:e.neck.t,head:e.head.t,crown:f(e.head,[0,3.3,0]),shoulderN:x,elbowN:l.joint,handN:l.end,shoulderF:s,elbowF:d.joint,handF:d.end,hipN:i,kneeN:k.joint,ankleN:k.end,toeN:f(e.footN,[4.6,-1.1,0]),hipF:p,kneeF:M.joint,ankleF:M.end,toeF:f(e.footF,[4.6,-1.1,0])};return{joints:Object.fromEntries(Object.entries(h).map(([w,N])=>[w,[N[0],-N[1],N[2]]])),bones:[["pelvis","waist"],["waist","chest"],["chest","neck"],["neck","head"],["head","crown"],["chest","shoulderN"],["shoulderN","elbowN"],["elbowN","handN"],["chest","shoulderF"],["shoulderF","elbowF"],["elbowF","handF"],["pelvis","hipN"],["hipN","kneeN"],["kneeN","ankleN"],["ankleN","toeN"],["pelvis","hipF"],["hipF","kneeF"],["kneeF","ankleF"],["ankleF","toeF"]],handles:["handN","handF","ankleN","ankleF"]}}function Ro(o){let t=[];for(let[n,a]of Object.entries(C)){Rt=a;let e=Oo(o);if(Rt=0,!e.n)continue;let l=0,d=0;for(let k=0;k<e.n;k++)l+=e.xs[k],d+=e.ys[k];t.push({name:n,part:a,n:e.n,xs:e.xs,ys:e.ys,color:e.color,cx:l/e.n,cy:d/e.n,z:e.z})}return t}function zo(o){let t=o.length;if(t<3)return null;let n=0,a=0,e=0,l=0,d=0,k=0,M=0,x=0;for(let[u,D]of o){let y=u*u+D*D;n+=u,a+=D,e+=u*u,l+=D*D,d+=u*D,k+=y,M+=u*y,x+=D*y}let s=[[e,d,n,-M],[d,l,a,-x],[n,a,t,-k]];for(let u=0;u<3;u++){let D=u;for(let y=u+1;y<3;y++)Math.abs(s[y][u])>Math.abs(s[D][u])&&(D=y);if(Math.abs(s[D][u])<1e-9)return null;[s[u],s[D]]=[s[D],s[u]];for(let y=0;y<3;y++){if(y===u)continue;let J=s[y][u]/s[u][u];for(let O=u;O<4;O++)s[y][O]-=J*s[u][O]}}let i=s[0][3]/s[0][0],p=s[1][3]/s[1][1],f=s[2][3]/s[2][2],h=-i/2,b=-p/2,g=h*h+b*b-f;if(!(g>4))return null;let F=Math.sqrt(g),w=Math.atan2(o[0][1]-b,o[0][0]-h),N=w,c=w;for(let u=1;u<t;u++){let D=Math.atan2(o[u][1]-b,o[u][0]-h);for(;D-N>Math.PI;)D-=2*Math.PI;for(;D-N<-Math.PI;)D+=2*Math.PI;N=D,c=D}if(Math.abs(c-w)<.35||Math.abs(c-w)>5||F>140)return null;let m=0;for(let[u,D]of o)m=Math.max(m,Math.abs(Math.hypot(u-h,D-b)-F));return{cx:h,cy:b,R:F,a0:w,a1:c,err:m}}return Vo(wn);})();
+
+const RUN_FRAMES=[{"crouch":6,"lean":12,"fx":3.5,"fy":-15,"bx":15.5,"by":-14,"ffx":2.5,"ffy":-4,"fbx":-10,"fby":-6,"thick":0.72,"knx":8.5,"kny":-9.5,"tfx":-7.5,"tfy":0.5,"tnx":5.5,"tny":2.5,"enx":-1.5,"eny":-20.5,"kfx":-2,"kfy":-6.5,"efx":12,"efy":-14},{"crouch":3,"lean":12,"fx":-2.5,"fy":-18.5,"bx":18.5,"by":-17,"ffx":11.5,"ffy":-5.5,"fbx":-9.5,"fby":-15,"toeB":true,"thick":0.72,"efx":11.5,"efy":-15.5,"enx":-6.5,"eny":-24.5,"tfx":-14,"tfy":-9.5,"kfx":-4.5,"kfy":-8.5,"knx":10.5,"kny":-12,"tnx":18,"tny":-6.5},{"crouch":3,"lean":12,"fx":4,"fy":-16.5,"bx":10,"by":-13,"ffx":3,"ffy":-2.5,"fbx":-8,"fby":-9,"toeF":true,"thick":0.72,"efx":1.5,"efy":-19.5,"enx":-2,"eny":-22,"knx":8.5,"kny":-7,"tnx":8,"tny":-0.5,"tfx":-7.5,"tfy":-2.5,"kfx":0.5,"kfy":-8},{"crouch":6,"lean":12,"fx":13,"fy":-14.5,"bx":1,"by":-14,"ffx":-9.5,"ffy":-5,"fbx":5,"fby":-4,"thick":0.72,"knx":-2.5,"kny":-5.5,"tfx":6.5,"tfy":1.5,"tnx":-7.5,"tny":-0.5,"enx":4.5,"eny":-15.5,"kfx":9,"kfy":-2,"efx":1,"efy":-21},{"crouch":3,"lean":12,"fx":17.5,"fy":-17.5,"bx":0,"by":-20.5,"ffx":-10,"ffy":-14,"fbx":12,"fby":-2,"toeB":true,"thick":0.72,"efx":1.5,"efy":-24,"enx":9.5,"eny":-15.5,"tfx":17.5,"tfy":-1.5,"kfx":9.5,"kfy":-7.5,"knx":-7,"kny":-10,"tnx":-11.5,"tny":-8.5},{"crouch":3,"lean":12,"fx":10.5,"fy":-13,"bx":2.5,"by":-16.5,"ffx":-8,"ffy":-9,"fbx":3.5,"fby":-2,"toeF":true,"thick":0.72,"efx":-1,"efy":-20,"enx":2.5,"eny":-16,"knx":-3.5,"kny":-7,"tnx":-6.5,"tny":-0.5,"tfx":10.5,"tfy":2.5,"kfx":7,"kfy":-6.5}];
+'use strict';
+(() => {
+  const world = CathedralPlatforms;
+  const canvas = document.getElementById('game'), ctx = canvas.getContext('2d');
+  const status = document.getElementById('status');
+  const keys = new Set();
+  const sky = PurpleSky.renderLayers();
+  const architecture = CathedralArchitecture.render();
+  const foreground = world.render();
+  function makeCanvas(width, height, colors, alphas, littleEndian = false) {
+    const c = document.createElement('canvas'); c.width = width; c.height = height;
+    const x = c.getContext('2d'), image = x.createImageData(width, height);
+    for (let i = 0; i < colors.length; i++) {
+      const col = colors[i], j = i * 4;
+      image.data[j] = littleEndian ? col & 255 : (col >>> 16) & 255;
+      image.data[j + 1] = (col >>> 8) & 255;
+      image.data[j + 2] = littleEndian ? (col >>> 16) & 255 : col & 255;
+      image.data[j + 3] = alphas ? alphas[i] : 255;
+    }
+    x.putImageData(image, 0, 0);
+    return c;
+  }
+  const skyCanvas = makeCanvas(sky.width, sky.height, sky.base);
+  const moonCanvas = makeCanvas(sky.width, sky.height, sky.moon.pixels, sky.moon.alpha);
+  const cloudCanvas = makeCanvas(sky.width, sky.height, sky.clouds.pixels, sky.clouds.alpha);
+  const architectureCanvas = makeCanvas(architecture.width, architecture.height, architecture.color, architecture.alpha);
+  const fgCanvas = makeCanvas(foreground.width, foreground.height, foreground.pixels, foreground.alpha);
+  const sprites = RUN_FRAMES.map(frame => {
+    const r = PFX.posed({ ...PFX.STAND, ...frame });
+    const colors = new Uint32Array(64 * 64), alphas = new Uint8Array(64 * 64);
+    for (let i = 0; i < r.n; i++) {
+      const x = 32 + r.xs[i], y = 56 + r.ys[i];
+      if (x < 0 || x >= 64 || y < 0 || y >= 64) continue;
+      const at = y * 64 + x;
+      colors[at] = r.color[i]; alphas[at] = 255;
+    }
+    return makeCanvas(64, 64, colors, alphas, true);
+  });
+  let automatic = true, autoTime = 0, animationTime = 0, camera = 0;
+  const player = { x: 40, y: 282, vy: 0, grounded: true, jumping: false };
+  function updateStatus() {
+    status.textContent = automatic ? '자동 달리기 재생 중' : '직접 조작 중';
+    document.getElementById('mode').textContent = automatic ? '직접 조작' : '자동 재생';
+  }
+  function manualMode() {
+    if (!automatic) return;
+    automatic = false;
+    player.vy = 0; player.grounded = !player.jumping;
+    updateStatus();
+  }
+  function reset() {
+    automatic = true; autoTime = 0; animationTime = 0; camera = 0;
+    Object.assign(player, { x: 40, y: 282, vy: 0, grounded: true, jumping: false });
+    keys.clear(); updateStatus(); draw();
+  }
+  function jump() {
+    manualMode();
+    if (player.grounded) { player.vy = -337; player.grounded = false; player.jumping = true; }
+  }
+  function stepManual(dt) {
+    const axis = Number(keys.has('right')) - Number(keys.has('left'));
+    player.x = Math.max(8, Math.min(world.WIDTH - 8, player.x + axis * 150 * dt));
+    const oldY = player.y;
+    player.vy = Math.min(600, player.vy + 760 * dt);
+    player.y += player.vy * dt;
+    player.grounded = false;
+    if (player.vy >= 0) for (const s of world.solids) {
+      if (player.x < s.x + 4 || player.x > s.x + s.w - 4) continue;
+      if (oldY <= s.y + 4 && player.y >= s.y && player.y < s.y + 40) {
+        player.y = s.y; player.vy = 0; player.grounded = true;
+      }
+    }
+    player.jumping = !player.grounded;
+    if (player.y > world.HEIGHT + 42) {
+      Object.assign(player, { x: 40, y: 282, vy: 0, grounded: true, jumping: false });
+      camera = 0;
+    }
+  }
+  function draw() {
+    const viewX = Math.round(camera);
+    ctx.imageSmoothingEnabled = false;
+    const skyX = Math.round(viewX * .04);
+    const moonX = Math.round(viewX * .07);
+    const cloudX = Math.max(0, Math.min(240, Math.round(viewX * .105 + 11 + Math.sin(animationTime * .22) * 11)));
+    const architectureX = Math.round(viewX * 240 / (world.WIDTH - world.VIEW_W));
+    ctx.drawImage(skyCanvas, skyX, 0, 720, 480, 0, 0, 480, 320);
+    ctx.drawImage(moonCanvas, moonX, 0, 720, 480, 0, 0, 480, 320);
+    ctx.drawImage(cloudCanvas, cloudX, 0, 720, 480, 0, 0, 480, 320);
+    ctx.drawImage(architectureCanvas, architectureX, 0, 720, 480, 0, 0, 480, 320);
+    ctx.drawImage(fgCanvas, viewX, 0, 480, 320, 0, 0, 480, 320);
+    const x = Math.round(player.x - viewX), y = Math.round(player.y);
+    if (!player.jumping) {
+      ctx.fillStyle = 'rgba(10,8,15,.35)';
+      ctx.fillRect(x - 10, y + 2, 20, 2);
+      if (Math.floor(animationTime * 16) % 3 === 0) {
+        ctx.fillStyle = '#9a899f';ctx.fillRect(x - 14, y - 4, 3, 2);
+        ctx.fillStyle = '#64596f';ctx.fillRect(x - 19, y - 7, 2, 2);
+      }
+    }
+    const moving = automatic || keys.has('left') || keys.has('right');
+    const frame = player.jumping ? 1 : moving ? Math.floor(animationTime * 8) % sprites.length : 0;
+    ctx.drawImage(sprites[frame], x - 32, y - 56);
+  }
+  function tick(now) {
+    const dt = Math.min(.035, (now - (tick.last || now)) / 1000);
+    tick.last = now; animationTime += dt;
+    if (automatic) {
+      autoTime += dt;
+      if (autoTime >= world.duration) { autoTime %= world.duration; camera = 0; }
+      Object.assign(player, world.autoPose(autoTime));
+      player.grounded = !player.jumping;
+    } else stepManual(dt);
+    const desired = Math.max(0, Math.min(world.WIDTH - world.VIEW_W, player.x - 180));
+    camera += (desired - camera) * Math.min(1, dt * 5);
+    draw(); requestAnimationFrame(tick);
+  }
+  document.getElementById('mode').onclick = () => {
+    if (automatic) manualMode(); else reset();
+  };
+  document.getElementById('restart').onclick = reset;
+  const directions = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
+  document.addEventListener('keydown', e => {
+    if (directions[e.code]) { e.preventDefault(); manualMode(); keys.add(directions[e.code]); }
+    if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); if (!e.repeat) jump(); }
+  });
+  document.addEventListener('keyup', e => { if (directions[e.code]) keys.delete(directions[e.code]); });
+  for (const [id, dir] of [['left', 'left'], ['right', 'right']]) {
+    const button = document.getElementById(id);
+    button.addEventListener('pointerdown', e => { e.preventDefault(); manualMode(); keys.add(dir); button.setPointerCapture(e.pointerId); });
+    button.addEventListener('pointerup', () => keys.delete(dir));
+    button.addEventListener('pointercancel', () => keys.delete(dir));
+  }
+  document.getElementById('jump').addEventListener('pointerdown', e => { e.preventDefault(); jump(); });
+  updateStatus(); draw(); requestAnimationFrame(tick);
+})();
+</script></body></html>

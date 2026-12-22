@@ -1,0 +1,105 @@
+{
+  "canvas": { "width": 1280, "height": 384, "viewport": { "width": 320, "height": 192 } },
+  "maps": [
+    {
+      "name": "무너진 성당",
+      "theme": "성당 상부 회랑, 무너진 본당, 지하 납골당",
+      "nodes": [
+        { "id": "entry", "x": 36, "y": 279, "tier": "middle" },
+        { "id": "fork", "x": 185, "y": 279, "tier": "middle" },
+        { "id": "gallery_left", "x": 300, "y": 183, "tier": "upper" },
+        { "id": "gallery_bridge", "x": 630, "y": 179, "tier": "upper" },
+        { "id": "gallery_right", "x": 972, "y": 161, "tier": "upper" },
+        { "id": "crypt_left", "x": 245, "y": 340, "tier": "lower" },
+        { "id": "crypt_center", "x": 588, "y": 340, "tier": "lower" },
+        { "id": "nave", "x": 730, "y": 279, "tier": "middle" },
+        { "id": "altar", "x": 1090, "y": 257, "tier": "middle" },
+        { "id": "exit", "x": 1238, "y": 176, "tier": "upper" }
+      ],
+      "links": [
+        ["entry", "fork", "walk"], ["fork", "gallery_left", "stairs"],
+        ["gallery_left", "gallery_bridge", "walk"], ["gallery_bridge", "gallery_right", "bridge"],
+        ["gallery_right", "exit", "walk"], ["fork", "crypt_left", "stairs"],
+        ["crypt_left", "crypt_center", "walk"], ["crypt_center", "nave", "ladder"],
+        ["nave", "altar", "walk"], ["altar", "exit", "stairs"],
+        ["gallery_bridge", "nave", "ladder"], ["gallery_right", "altar", "stairs"]
+      ],
+      "hazards": [{ "kind": "cursed_font", "x": 578, "y": 338, "width": 80 }]
+    },
+    {
+      "name": "잿빛 묘역",
+      "theme": "묘역 경사면, 묘당 지붕, 지하 매장실",
+      "nodes": [
+        { "id": "entry", "x": 36, "y": 206, "tier": "middle" },
+        { "id": "fork", "x": 246, "y": 222, "tier": "middle" },
+        { "id": "roof_left", "x": 458, "y": 137, "tier": "upper" },
+        { "id": "roof_center", "x": 724, "y": 125, "tier": "upper" },
+        { "id": "roof_right", "x": 1000, "y": 119, "tier": "upper" },
+        { "id": "tomb_left", "x": 340, "y": 332, "tier": "lower" },
+        { "id": "tomb_center", "x": 628, "y": 328, "tier": "lower" },
+        { "id": "tomb_right", "x": 916, "y": 315, "tier": "lower" },
+        { "id": "middle_right", "x": 1080, "y": 219, "tier": "middle" },
+        { "id": "exit", "x": 1230, "y": 184, "tier": "middle" }
+      ],
+      "links": [
+        ["entry", "fork", "walk"], ["fork", "roof_left", "stairs"],
+        ["roof_left", "roof_center", "walk"], ["roof_center", "roof_right", "bridge"],
+        ["roof_right", "exit", "stairs"], ["fork", "tomb_left", "stairs"],
+        ["tomb_left", "tomb_center", "walk"], ["tomb_center", "tomb_right", "walk"],
+        ["tomb_right", "middle_right", "ladder"], ["middle_right", "exit", "walk"],
+        ["roof_center", "tomb_center", "ladder"]
+      ],
+      "hazards": [{ "kind": "green_miasma", "x": 804, "y": 334, "width": 115 }]
+    },
+    {
+      "name": "저주받은 광산",
+      "theme": "목재 고가 통로, 수직 승강기, 수정 동굴",
+      "nodes": [
+        { "id": "entry", "x": 35, "y": 139, "tier": "upper" },
+        { "id": "fork", "x": 264, "y": 155, "tier": "upper" },
+        { "id": "upper_bridge", "x": 486, "y": 133, "tier": "upper" },
+        { "id": "upper_right", "x": 882, "y": 116, "tier": "upper" },
+        { "id": "lift", "x": 550, "y": 236, "tier": "middle" },
+        { "id": "middle_right", "x": 916, "y": 231, "tier": "middle" },
+        { "id": "crystal_left", "x": 385, "y": 333, "tier": "lower" },
+        { "id": "crystal_right", "x": 845, "y": 330, "tier": "lower" },
+        { "id": "rejoin", "x": 1090, "y": 244, "tier": "middle" },
+        { "id": "exit", "x": 1234, "y": 251, "tier": "middle" }
+      ],
+      "links": [
+        ["entry", "fork", "walk"], ["fork", "upper_bridge", "bridge"],
+        ["upper_bridge", "upper_right", "walk"], ["upper_right", "middle_right", "ladder"],
+        ["middle_right", "rejoin", "walk"], ["fork", "lift", "elevator"],
+        ["lift", "crystal_left", "ladder"], ["crystal_left", "crystal_right", "walk"],
+        ["crystal_right", "rejoin", "stairs"], ["rejoin", "exit", "walk"],
+        ["upper_bridge", "lift", "ladder"], ["lift", "middle_right", "walk"]
+      ],
+      "hazards": [{ "kind": "crystal_pool", "x": 692, "y": 340, "width": 90 }]
+    },
+    {
+      "name": "핏빛 성채",
+      "theme": "성벽 위 우회로, 감옥 지하도, 화염 협곡",
+      "nodes": [
+        { "id": "entry", "x": 37, "y": 222, "tier": "middle" },
+        { "id": "fork", "x": 248, "y": 227, "tier": "middle" },
+        { "id": "rampart_left", "x": 429, "y": 132, "tier": "upper" },
+        { "id": "rampart_center", "x": 770, "y": 128, "tier": "upper" },
+        { "id": "rampart_right", "x": 1030, "y": 113, "tier": "upper" },
+        { "id": "prison_left", "x": 370, "y": 333, "tier": "lower" },
+        { "id": "prison_center", "x": 692, "y": 330, "tier": "lower" },
+        { "id": "chasm_bridge", "x": 885, "y": 298, "tier": "lower" },
+        { "id": "gatehouse", "x": 1110, "y": 230, "tier": "middle" },
+        { "id": "exit", "x": 1235, "y": 188, "tier": "middle" }
+      ],
+      "links": [
+        ["entry", "fork", "walk"], ["fork", "rampart_left", "stairs"],
+        ["rampart_left", "rampart_center", "walk"], ["rampart_center", "rampart_right", "bridge"],
+        ["rampart_right", "exit", "stairs"], ["fork", "prison_left", "stairs"],
+        ["prison_left", "prison_center", "walk"], ["prison_center", "chasm_bridge", "bridge"],
+        ["chasm_bridge", "gatehouse", "stairs"], ["gatehouse", "exit", "walk"],
+        ["rampart_center", "prison_center", "ladder"]
+      ],
+      "hazards": [{ "kind": "lava", "x": 740, "y": 344, "width": 210 }]
+    }
+  ]
+}

@@ -146,6 +146,14 @@ const RUN=[
  {crouch:6,lean:6,fx:1,fy:-21,bx:3,by:-22,ffx:2,ffy:-2,fbx:3,fby:-12},
  {crouch:3,lean:6,fx:9,fy:-25,bx:-7,by:-22,ffx:-12,ffy:-9,fbx:11,fby:-2,toeF:true},
  {crouch:6,lean:6,fx:3,fy:-22,bx:1,by:-21,ffx:3,ffy:-12,fbx:2,fby:-2}];
+const RUN_FIXED=[
+ {"crouch":6,"lean":12,"fx":3.5,"fy":-15,"bx":15.5,"by":-14,"ffx":2.5,"ffy":-4,"fbx":-10,"fby":-6,"thick":0.72,"knx":8.5,"kny":-9.5,"tfx":-7.5,"tfy":0.5,"tnx":5.5,"tny":2.5,"enx":-1.5,"eny":-20.5,"kfx":-2,"kfy":-6.5,"efx":12,"efy":-14},
+ {"crouch":3,"lean":12,"fx":-2.5,"fy":-18.5,"bx":18.5,"by":-17,"ffx":11.5,"ffy":-5.5,"fbx":-9.5,"fby":-15,"toeB":true,"thick":0.72,"efx":11.5,"efy":-15.5,"enx":-6.5,"eny":-24.5,"tfx":-14,"tfy":-9.5,"kfx":-4.5,"kfy":-8.5,"knx":10.5,"kny":-12,"tnx":18,"tny":-6.5},
+ {"crouch":3,"lean":12,"fx":4,"fy":-16.5,"bx":10,"by":-13,"ffx":3,"ffy":-2.5,"fbx":-8,"fby":-9,"toeF":true,"thick":0.72,"efx":1.5,"efy":-19.5,"enx":-2,"eny":-22,"knx":8.5,"kny":-7,"tnx":8,"tny":-0.5,"tfx":-7.5,"tfy":-2.5,"kfx":0.5,"kfy":-8},
+ {"crouch":6,"lean":12,"fx":13,"fy":-14.5,"bx":1,"by":-14,"ffx":-9.5,"ffy":-5,"fbx":5,"fby":-4,"thick":0.72,"knx":-2.5,"kny":-5.5,"tfx":6.5,"tfy":1.5,"tnx":-7.5,"tny":-0.5,"enx":4.5,"eny":-15.5,"kfx":9,"kfy":-2,"efx":1,"efy":-21},
+ {"crouch":3,"lean":12,"fx":17.5,"fy":-17.5,"bx":0,"by":-20.5,"ffx":-10,"ffy":-14,"fbx":12,"fby":-2,"toeB":true,"thick":0.72,"efx":1.5,"efy":-24,"enx":9.5,"eny":-15.5,"tfx":17.5,"tfy":-1.5,"kfx":9.5,"kfy":-7.5,"knx":-7,"kny":-10,"tnx":-11.5,"tny":-8.5},
+ {"crouch":3,"lean":12,"fx":10.5,"fy":-13,"bx":2.5,"by":-16.5,"ffx":-8,"ffy":-9,"fbx":3.5,"fby":-2,"toeF":true,"thick":0.72,"efx":-1,"efy":-20,"enx":2.5,"eny":-16,"knx":-3.5,"kny":-7,"tnx":-6.5,"tny":-0.5,"tfx":10.5,"tfy":2.5,"kfx":7,"kfy":-6.5}
+];
 const GS={...R0,weapon:"sword",fx:12,fy:-21,sa:-0.85};
 const SWORD=[{...GS,x:-8},{...GS,x:-8,crouch:4,lean:-4,fx:-7,fy:-35,sa:-2.65,bx:9,by:-25,armsFront:true,ffx:9,fbx:-8},
  {...GS,crouch:2,lean:3,fx:16,fy:-37,sa:-1.45,bx:-7,by:-24,ffx:11,fbx:-10},{...GS,x:2,crouch:5,lean:5,fx:20,fy:-21,sa:0.62,bx:-9,by:-24,ffx:13,fbx:-10,toeB:true},
@@ -155,8 +163,18 @@ const SPEAR=[SP,{...SP,two:true,crouch:4,fx:14,fy:-22,sa:-0.7},{...SP,two:true,y
  {...SP,two:true,yaw:1.3,x:1,crouch:6,lean:6,fx:20,fy:-15,sa:0.04,ffx:12,fbx:-10,toeB:true},{...SP,two:true,x:2,crouch:6,lean:6,fx:20,fy:-15,sa:0.04,ffx:12,fbx:-10,toeB:true}];
 const FI={...R0,fx:12,fy:-25,bx:9,by:-27,crouch:3,lean:1};
 const PUNCH=[FI,{...FI,crouch:6,lean:-2,fx:4,fy:-23,bx:11,by:-27,ffx:9,fbx:-9},{...FI,x:3,crouch:3,lean:6,fx:21,fy:-28,bx:3,by:-26,ffx:13,fbx:-10,toeB:true},{...FI,x:3,crouch:4,lean:5,fx:19,fy:-27,bx:5,by:-26,ffx:13,fbx:-10,toeB:true}];
-const PRESETS={run:RUN,sword:SWORD,spear:SPEAR,punch:PUNCH};
-$("preset").onchange=e=>{const v=e.target.value;if(v==="stand"){frames=[{...STAND}]}else if(v==="ready"){frames=[{...READY,weapon:"sword",sa:-0.5}]}else if(PRESETS[v]){frames=clone(PRESETS[v])}for(const f of frames)f.thick=THICK;cur=0;e.target.value="";syncUI()};
+const PRESETS={run:RUN,run_fixed:RUN_FIXED,sword:SWORD,spear:SPEAR,punch:PUNCH};
+$("preset").onchange=e=>{
+  const v=e.target.value;
+  if(v==="stand")frames=[{...STAND}];
+  else if(v==="ready")frames=[{...READY,weapon:"sword",sa:-0.5}];
+  else if(PRESETS[v])frames=clone(PRESETS[v]);
+  if(v==="run_fixed"){
+    THICK=RUN_FIXED[0].thick;$("s_thick").value=THICK;$("s_thick").nextElementSibling.textContent=THICK.toFixed(2);
+    $("interp").checked=false;
+  }else for(const f of frames)f.thick=THICK;
+  cur=0;e.target.value="";syncUI()
+};
 /* 재생 */
 let last=performance.now();
 function loop(now){const dt=(now-last)/1000;last=now;if(playing){t0+=dt*(+$("fps").value);render()}requestAnimationFrame(loop)}
@@ -174,7 +192,11 @@ $("load").onclick=()=>{try{const v=JSON.parse($("ta").value);if(Array.isArray(v)
 (function(){const a=skeleton(full({weapon:"sword",sa:0.8,fx:11,fy:-21})).joints;SGN=1})();
 for(const f of frames)f.thick=THICK;
 const q=new URLSearchParams(location.search);
-if(PRESETS[q.get("p")]){frames=clone(PRESETS[q.get("p")]);for(const f of frames)f.thick=THICK}
+if(PRESETS[q.get("p")]){
+  frames=clone(PRESETS[q.get("p")]);
+  if(q.get("p")==="run_fixed"){$("interp").checked=false}
+  else for(const f of frames)f.thick=THICK
+}
 if(q.get("f"))cur=+q.get("f");if(q.get("ref")){for(const f of frames)f._ref={src:q.get("ref"),x:-190,y:-540,s:1,a:.5}}if(q.get("tint")==="1")$("tint").checked=true;
 if(q.get("drag")){for(const d of q.get("drag").split(";")){const [n,xy]=d.split(":"),[x,y]=xy.split(",");applyDrag(n,OX+(+x+.5)*Z,OY+(+y+.5)*Z)}}
 syncUI();requestAnimationFrame(loop);

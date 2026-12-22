@@ -307,7 +307,10 @@ func _start_attack(kind: String) -> void:
 	attack_frame_count = int(clip[1])
 	attack_duration = float(clip[2])
 	attack_time = attack_duration
-	attack_hits = [false, false] if kind == "combo" else [false]
+	attack_hits.clear()
+	attack_hits.append(false)
+	if kind == "combo":
+		attack_hits.append(false)
 	if kind == "dash":
 		player.velocity.x = facing * 580.0
 	elif kind == "rise":

@@ -54,3 +54,13 @@ GitHub 앱이나 github.com에서 `app.js`/`index.html`을 열어 연필(편집)
 ## 라이선스
 
 캐릭터 엔진은 [pixelfx](https://github.com/patch-gg/pixelfx)(MIT)에서 가져와 수정했습니다. `LICENSE`, `NOTICE-pixelfx.md` 참고.
+
+## 모션 검사
+
+```sh
+node tools/check.mjs
+```
+
+예시 모션 전체를 검사합니다: 몸이 바닥 아래로 내려가는지, 무기가 바닥 6px 아래로 들어가는지, 캔버스 밖으로 나가는지, 손이 무기에 닿는지, 타격 프레임에서 칼끝 경로가 호로 맞춰지는지, 무기 길이가 키(38px) 대비 얼마인지.
+
+모든 프레임을 한 장으로 보려면 `index.html?p=great&sheet=1&per=8&top=250`처럼 `sheet=1`을 붙여 엽니다.

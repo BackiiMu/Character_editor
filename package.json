@@ -2,6 +2,6 @@
   "name": "character-editor",
   "private": true,
   "type": "module",
-  "scripts": { "build": "esbuild src/entry.js --bundle --format=iife --global-name=PFX --minify --target=safari12,chrome70 --outfile=rig.bundle.js" },
+  "scripts": { "build": "esbuild src/entry.js --bundle --format=iife --global-name=PFX --minify --target=safari12,chrome70 --outfile=rig.bundle.js && esbuild src/fxentry.js --bundle --format=iife --global-name=PFXFX --minify --target=safari12,chrome70 --outfile=fx.bundle.js" },
   "devDependencies": { "esbuild": "^0.25.10" }
 }

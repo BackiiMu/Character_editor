@@ -9,3 +9,8 @@ https://github.com/rehan-remade/hollow-crown, Copyright (c) 2026 rehan-remade, M
 
 **Patch Pixel.** The font in `gallery/fonts` is Patch's own and is not covered by this repository's MIT license. See
 `gallery/fonts/NOTICE.md`.
+
+
+## Vendored effects
+
+`src/pixelfx/` holds the pixelfx core and the impact effects used at hit frames (crit-hit, hit-spark), built into `fx.bundle.js` with `npm run build`. MIT, see `src/pixelfx/LICENSE`.

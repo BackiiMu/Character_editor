@@ -369,8 +369,10 @@ export const WEAPONS = {
 // ---- weapons made from parts (the editor builds these): along i from the fist, across k
 export const MATERIALS = { steel: [STEEL.a, STEEL.d, STEEL.hi, STEEL.b], gold: [STEEL.gold, STEEL.goldD, STEEL.gold, STEEL.goldD], wood: [STEEL.wood, STEEL.woodD, STEEL.wood, STEEL.woodD], grip: [STEEL.grip, STEEL.gripD, STEEL.grip, STEEL.gripD], dark: [STEEL.dark, STEEL.darkD, STEEL.b, STEEL.darkD], olive: [STEEL.oliveA, STEEL.oliveD, STEEL.oliveA, STEEL.olive] };
 const mat = (n) => MATERIALS[n] || MATERIALS.steel;
+const SCALED = ["from", "to", "r", "len", "w", "half", "at", "i0", "i1", "k0", "k1", "bulge", "point"];
 export function makeWeapon(def) {
-  const parts = def.parts || [];
+  const sc = +def.scale || 1;
+  const parts = (def.parts || []).map((p) => { if (sc === 1) return p; const q = { ...p }; for (const k of SCALED) if (typeof q[k] === "number") q[k] *= sc; return q; });
   const W = { across: !!def.across, draw(T, q, off) {
     for (const p of parts) {
       const m = mat(p.m);
@@ -408,7 +410,7 @@ export function makeWeapon(def) {
       }
     }
   } };
-  if (def.two !== undefined && def.two !== null && def.two !== "") W.two = +def.two;
+  if (def.two !== undefined && def.two !== null && def.two !== "") W.two = +def.two * sc;
   return W;
 }
 export function setWeapon(name, def) { WEAPONS[name] = makeWeapon(def); CACHE.clear(); }

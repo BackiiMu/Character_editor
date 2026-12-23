@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>맨손 용사 — 임시 로그라이크</title>
+<style>
+:root{--bg:#0b0912;--pn:#1a1528;--bd:#4a4070;--tx:#e8e2f6;--mut:#9a90b8;--ac:#ffb84a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font-family:system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow:hidden}
+#wrap{position:relative;width:100vw;height:100vh;display:flex;align-items:center;justify-content:center}
+#stage{position:relative;aspect-ratio:16/9;width:min(100vw,calc(100vh*16/9));max-height:100vh}
+canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;background:#000}
+#hud{position:absolute;inset:0;pointer-events:none;font-size:clamp(10px,1.6vw,16px)}
+#hp{position:absolute;left:2%;top:3%;width:26%}
+#hp .bar{height:1.4em;background:#2a1a24;border:2px solid #000;position:relative;border-radius:3px;overflow:hidden}
+#hp .fill{position:absolute;inset:0;width:100%;background:linear-gradient(#e0405a,#9a1f3a)}
+#hp .txt{position:absolute;inset:0;text-align:center;line-height:1.4em;font-weight:700;text-shadow:0 1px 2px #000}
+#loc{margin-top:.4em;color:var(--mut);text-shadow:0 1px 2px #000}
+#bar{position:absolute;left:50%;transform:translateX(-50%);bottom:2.5%;display:flex;gap:.9em;align-items:flex-end}
+.grp{display:flex;gap:.35em}
+.slot{position:relative;width:4.2em;height:4.2em;background:rgba(20,16,32,.85);border:2px solid var(--bd);border-radius:6px;overflow:hidden;text-align:center}
+.slot .k{position:absolute;left:.25em;top:.1em;font-weight:800;color:var(--ac);font-size:1.05em}
+.slot .n{position:absolute;left:0;right:0;bottom:.25em;font-size:.78em;line-height:1.15;padding:0 .2em}
+.slot .cd{position:absolute;left:0;right:0;bottom:0;height:0;background:rgba(0,0,0,.65)}
+.slot.empty .n{color:#6a6288}
+#msg{position:absolute;left:50%;top:18%;transform:translateX(-50%);padding:.4em 1em;background:rgba(0,0,0,.6);border-radius:6px;opacity:0;transition:opacity .2s}
+#mm{position:absolute;inset:auto;right:2%;top:3%;left:auto;bottom:auto;width:15%;height:auto;aspect-ratio:150/72;image-rendering:pixelated;border:2px solid var(--bd);border-radius:4px;background:rgba(10,8,18,.6)}
+#help{position:absolute;left:2%;bottom:3%;text-align:left;font-size:.85em;color:var(--mut);line-height:1.5;text-shadow:0 1px 2px #000}
+#help b{color:var(--ac)}
+#skwin{position:absolute;inset:4% 5%;background:rgba(18,14,30,.97);border:2px solid var(--bd);border-radius:10px;padding:1em 1.2em;display:none;z-index:5;font-size:clamp(11px,1.45vw,15px);flex-direction:column}
+#skwin.open{display:flex}
+.sk-head{display:flex;align-items:center;gap:.8em;margin-bottom:.7em}
+.sk-head h2{margin:0;font-size:1.3em}
+.sk-head .hint{flex:1;color:var(--mut)}
+.sk-head button,#basic button{background:none;border:2px solid var(--bd);color:var(--tx);border-radius:6px;padding:.25em .8em;cursor:pointer;font-size:1em}
+.sk-head button:hover,#basic button:hover{border-color:var(--ac)}
+.sk-body{display:flex;gap:1.2em;min-height:0;flex:1}
+.sk-left{flex:1.15;display:flex;flex-direction:column;min-width:0}
+.sk-right{flex:1;display:flex;flex-direction:column;gap:.8em;min-width:0}
+#tabs{display:flex;gap:.4em;margin-bottom:.6em}
+#tabs button{background:var(--pn);border:2px solid var(--bd);color:var(--mut);border-radius:6px;padding:.25em .9em;cursor:pointer;font-size:1em}
+#tabs button.on{color:var(--tx);border-color:var(--ac)}
+#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(10.5em,1fr));gap:.5em;overflow:auto;align-content:start;padding-right:.3em}
+.card{position:relative;background:var(--pn);border:2px solid var(--bd);border-radius:8px;padding:.45em .6em;cursor:grab;user-select:none}
+.card:hover{border-color:#8a78d8}
+.card.sel{border-color:var(--ac);background:#2c2240;box-shadow:0 0 0 2px rgba(255,184,74,.35)}
+.card b{display:block}
+.card .tag{color:var(--ac);font-size:.85em}
+.card small{color:var(--mut);display:block;margin-top:.15em;line-height:1.35}
+.card .on{position:absolute;right:.4em;top:.35em;background:var(--ac);color:#1a1020;font-weight:800;border-radius:4px;padding:0 .4em;font-size:.85em}
+.pv{display:flex;gap:.8em;align-items:stretch;background:#0e0a18;border:2px solid var(--bd);border-radius:8px;padding:.4em}
+#pv{position:static;width:46%;height:auto;aspect-ratio:160/110;border-radius:4px;background:#171126}
+#pvinfo{flex:1;line-height:1.45;min-width:0}
+#pvinfo b{display:block;font-size:1.15em}
+#pvinfo span{color:var(--mut)}
+#kbd{display:flex;flex-direction:column;gap:.4em;align-items:flex-start}
+#kbd .row{display:flex;gap:.4em}
+#kbd .slot{width:5.2em;height:5.2em;cursor:pointer;pointer-events:auto;border-color:var(--bd)}
+#kbd.pick .slot{border-color:#8a78d8;animation:pulse 1s infinite}
+@keyframes pulse{50%{border-color:var(--ac)}}
+#kbd .slot.over{border-color:var(--ac);background:#2c2240}
+#kbd .slot.basic{border-color:#c07a2a}
+#kbd .slot .x{position:absolute;right:.2em;top:.05em;color:#c66;font-weight:800;display:none;cursor:pointer;pointer-events:auto}
+#kbd .slot:hover .x{display:block}
+#kbd .slot .bt{position:absolute;left:0;right:0;top:1.35em;text-align:center;font-size:.7em;color:#e8a24a}
+#basic{display:flex;align-items:center;gap:.6em;background:var(--pn);border:2px solid #c07a2a;border-radius:8px;padding:.4em .7em}
+#basic .nm{min-width:6em;text-align:center;font-weight:700}
+#basic small{color:var(--mut);flex:1}
+#skbtn{position:absolute;right:2%;bottom:3%;pointer-events:auto;background:rgba(20,16,32,.85);color:var(--tx);border:2px solid var(--bd);border-radius:6px;padding:.4em .9em;cursor:pointer;font-size:clamp(10px,1.5vw,15px)}
+#err{position:fixed;left:0;right:0;top:0;background:#900;color:#fff;font:12px monospace;padding:4px;display:none;z-index:9}
+</style>
+</head>
+<body>
+<div id="err"></div>
+<div id="wrap">
+ <div id="stage">
+  <canvas id="cv" width="320" height="180"></canvas>
+  <div id="hud">
+   <canvas id="mm" width="150" height="72"></canvas>
+   <div id="hp"><div class="bar"><div class="fill" id="hpf"></div><div class="txt" id="hpt"></div></div><div id="loc"></div></div>
+   <div id="help"><b>← →</b> 이동 · <b>Space</b> 점프(2단) · <b>↑</b> 입장<br><b>↓+Space</b> 발판 아래로 · <b>K</b> 스킬창</div>
+   <div id="bar">
+    <div class="grp" id="g1"></div><div class="grp" id="g2"></div><div class="grp" id="g3"></div>
+   </div>
+   <div id="msg"></div>
+   <button id="skbtn">스킬창 (K)</button>
+  </div>
+  <div id="skwin">
+   <div class="sk-head"><h2>스킬창</h2><span class="hint">스킬을 클릭해 고른 뒤 슬롯을 클릭하거나 키보드 키를 누르세요. 끌어다 놓아도 됩니다.</span><button id="reset">기본 배치</button><button id="close">닫기 (K)</button></div>
+   <div class="sk-body">
+    <div class="sk-left"><div id="tabs"></div><div id="cards"></div></div>
+    <div class="sk-right">
+     <div class="pv"><canvas id="pv" width="160" height="110"></canvas><div id="pvinfo"></div></div>
+     <div id="basic"><span>기본공격 (X)</span><button id="bprev">◀</button><span class="nm" id="bname"></span><button id="bnext">▶</button><small>기본공격 후보를 바로 넘겨 봅니다</small></div>
+     <div id="kbd"></div>
+    </div>
+   </div>
+  </div>
+ </div>
+</div>
+<script src="rig.bundle.js?v=6"></script>
+<script src="game_data.js?v=1"></script>
+<script src="gamemap.js?v=1"></script>
+<script src="game.js?v=1"></script>
+</body>
+</html>

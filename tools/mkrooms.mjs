@@ -195,6 +195,18 @@ if (Object.keys(rules).length) {
   for (const a of rules.elite_affixes?.affixes || []) for (const m of a.applies_to || []) R2(mobs.has(m), "elite_affixes: " + a.id + " applies_to " + m + " 없음");
   for (const [ty, ic] of Object.entries(rules.rewards?.door_icons?.by_room_type || {})) { R2(types.has(ty), "rewards.door_icons: " + ty); R2(ICONS.has(ic), "rewards.door_icons: " + ic); }
   for (const ty of Object.keys(rules.modifiers?.chance?.by_room_type || {})) R2(types.has(ty), "modifiers.chance: " + ty);
+  const c2 = rules.chapter2_living_dungeon;
+  if (c2) {
+    const lm = new Set((c2.modifiers || []).map(m => m.id)), lr = new Set((c2.living_rules || []).map(m => m.id));
+    for (const m of c2.modifiers || []) { for (const x of m.exclude || []) R2(lm.has(x), "chapter2: " + m.id + " 의 exclude " + x + " 없음"); for (const ty of m.types || []) R2(types.has(ty), "chapter2: " + m.id + " 방 종류 " + ty); R2(m.weight > 0, "chapter2: " + m.id + " weight"); }
+    for (const [mid, m] of Object.entries(c2.mobs || {})) R2(m.cost > 0 && ["g", "a", "w", "c"].includes(m.slot), "chapter2: 몹 " + mid + " cost/slot");
+    const tr = c2.template_reuse || {};
+    for (const k of ["pit_templates", "peristalsis_best", "vertical_templates", "memory_rooms"]) for (const id of tr[k] || []) R2(byId[id], "chapter2.template_reuse." + k + " 의 " + id + " 없음");
+    if (tr.shop) R2(byId[tr.shop], "chapter2.template_reuse.shop " + tr.shop + " 없음");
+    for (const id of tr.all_rooms || []) R2(lr.has(id), "chapter2.template_reuse.all_rooms: living_rules 에 " + id + " 없음");
+    if (c2.boss) { R2(byId[c2.boss.template], "chapter2.boss.template " + c2.boss.template + " 없음"); R2((c2.boss.phases || []).length >= 2, "chapter2.boss: 단계가 2개 이상이어야 한다"); R2(Math.abs((c2.boss.phases || []).reduce((a, p) => a + p.hp_share, 0) - 1) < 1e-6, "chapter2.boss: hp_share 합이 1이 아니다"); }
+    for (const [ty, n] of Object.entries(c2.graph_overrides?.counts || {})) R2(types.has(ty), "chapter2.graph_overrides.counts: " + ty);
+  }
   const sumShare = (rules.encounters?.waves || []).reduce((a, w) => a + w.share, 0); R2(Math.abs(sumShare - 1) < 1e-6, "encounters: waves share 합이 1이 아니다(" + sumShare + ")");
 }
 

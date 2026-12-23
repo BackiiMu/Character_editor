@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>맵 시안 — 살아있는 소화관</title>
+<style>
+:root{--bd:#6a2a3a;--tx:#f4e2e4;--mut:#c08a94;--ac:#d8f070}
+html,body{margin:0;height:100%;background:#0a0306;overflow:hidden;color:var(--tx);font-family:system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+#w{display:flex;align-items:center;justify-content:center;height:100%}
+#stage{position:relative;width:min(100vw,calc(100vh*320/184));aspect-ratio:320/184}
+canvas#cv{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;background:#000}
+#hud{position:absolute;inset:0;pointer-events:none;font-size:clamp(9px,1.5vw,15px)}
+#chap{position:absolute;left:2%;top:3%;color:var(--mut);text-shadow:0 1px 2px #000}
+#chap b{color:var(--tx);display:block;font-size:1.1em}
+#hp{margin-top:.4em;width:16em;height:1.2em;background:#2a0a14;border:2px solid #000;border-radius:3px;position:relative;overflow:hidden}
+#hp i{position:absolute;inset:0;background:linear-gradient(#e0405a,#9a1f3a)}
+#hp span{position:absolute;inset:0;text-align:center;line-height:1.2em;font-weight:700;font-size:.9em;color:#fff;text-shadow:0 1px 2px #000}
+#dg{position:absolute;right:2%;top:3%;width:14em}
+#dgb{height:1.1em;background:#1a1004;border:2px solid #000;border-radius:3px;position:relative;overflow:hidden}
+#dig{position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(#e6ff80,#8aa020)}
+#digt{margin-top:.25em;color:var(--ac);text-align:right;text-shadow:0 1px 2px #000;font-size:.9em}
+#h{position:fixed;left:10px;bottom:8px;color:#a07078;font-size:12px}
+</style>
+</head>
+<body>
+<div id="w"><div id="stage">
+ <canvas id="cv" width="320" height="184"></canvas>
+ <div id="hud">
+  <div id="chap"><b>2장 · 살아있는 소화관</b><div id="hp"><i></i><span>100 / 100</span></div></div>
+  <div id="dg"><div id="dgb"><div id="dig"></div></div><div id="digt"></div></div>
+ </div>
+</div></div>
+<div id="h">← → 카메라 이동 (손 떼면 자동 왕복) · 숨쉬는 바닥, 입이 되는 문, 따라보는 눈, 오르내리는 소화액</div>
+<script src="../rig.bundle.js?v=6"></script>
+<script src="game_data.js?v=1"></script>
+<script>
+"use strict";
+/* ============ 공통 ============ */
+const VW=320,VH=184,T=8;
+const Q=new URLSearchParams(location.search);
+const mk=(w,h)=>{const c=document.createElement("canvas");c.width=w;c.height=h;return c};
+const BAYER=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+const bay=(x,y)=>(BAYER[((y&3)<<2)|(x&3)]+.5)/16;
+function hash(x,y,s){x|=0;y|=0;s|=0;let h=(Math.imul(x,374761393)+Math.imul(y,668265263)+Math.imul(s,1442695041))|0;h=Math.imul(h^(h>>>13),1274126177);h^=h>>>16;return(h>>>0)/4294967296}
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
+const sh=(c,f)=>[c[0]*f,c[1]*f,c[2]*f];
+const H2=s=>[parseInt(s.slice(1,3),16),parseInt(s.slice(3,5),16),parseInt(s.slice(5,7),16)];
+const css=(c,a)=>a==null?`rgb(${c[0]|0},${c[1]|0},${c[2]|0})`:`rgba(${c[0]|0},${c[1]|0},${c[2]|0},${a})`;
+class Img{
+  constructor(w,h){this.w=w;this.h=h;this.c=mk(w,h);this.x=this.c.getContext("2d");this.d=this.x.createImageData(w,h)}
+  set(x,y,c,a){if(x<0||y<0||x>=this.w||y>=this.h)return;const i=(y*this.w+x)*4,d=this.d.data;d[i]=c[0];d[i+1]=c[1];d[i+2]=c[2];d[i+3]=a==null?255:a}
+  rect(x,y,w,h,c,a){for(let j=0;j<h;j++)for(let i=0;i<w;i++)this.set(x+i,y+j,c,a)}
+  done(){this.x.putImageData(this.d,0,0);return this.c}
+}
+function vnoise(x,y,px,s){
+  const xi=Math.floor(x),yi=Math.floor(y),xf=x-xi,yf=y-yi,u=xf*xf*(3-2*xf),v=yf*yf*(3-2*yf);
+  const h=(a,b)=>hash(((a%px)+px)%px,b,s);
+  return(h(xi,yi)*(1-u)+h(xi+1,yi)*u)*(1-v)+(h(xi,yi+1)*(1-u)+h(xi+1,yi+1)*u)*v}
+const fbm=(x,y,px,s)=>vnoise(x,y,px,s)*.55+vnoise(x*2,y*2,px*2,s+1)*.3+vnoise(x*4,y*4,px*4,s+2)*.15;
+function inArch(x,y,cx,hw,sY){
+  if(y>=sY)return Math.abs(x-cx)<=hw;
+  const r=2*hw,a=x-(cx+hw),b=x-(cx-hw),dy=(y-sY)*(y-sY);
+  return a*a+dy<=r*r&&b*b+dy<=r*r}
+const POS=(ctx,x,y,rows,map)=>{for(let j=0;j<rows.length;j++)for(let i=0;i<rows[j].length;i++){const k=rows[j][i];if(map[k]){ctx.fillStyle=css(map[k]);ctx.fillRect(x+i,y+j,1,1)}}};
+
+
+/* ============ 2장: 살아있는 소화관 — 시안 ============ */
+const FAR_F=.12,MID_F=.35,NEAR_F=.6,FG_F=1.3;
+const COLS=120,ROWS=23,FL=18;
+const G=new Uint8Array(COLS*ROWS);
+const gT=(x,y)=>x<0||x>=COLS||y<0?1:y>=ROWS?1:G[y*COLS+x];
+const solidT=(x,y)=>gT(x,y)===1;
+function RR(x0,y0,x1,y1,v){for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(x>=0&&y>=0&&x<COLS&&y<ROWS)G[y*COLS+x]=v}
+RR(0,0,119,1,1);RR(0,0,1,22,1);RR(118,0,119,22,1);RR(0,FL,119,22,1);
+RR(0,13,1,17,0);RR(118,13,119,17,0);
+// 천장에 늘어진 위벽 주름 두 덩어리
+RR(22,2,36,3,1);RR(25,4,33,5,1);RR(28,6,30,7,1);
+RR(78,2,92,3,1);RR(81,4,89,5,1);RR(84,6,86,7,1);RR(52,2,58,2,1);RR(104,2,110,3,1);
+// 바닥의 주름
+RR(10,17,15,17,1);RR(66,17,72,17,1);RR(100,17,108,17,1);RR(26,17,29,17,1);
+// 소화액 웅덩이
+RR(40,FL,62,21,0);
+// 발판과 근육 기둥
+RR(8,13,16,13,1);RR(26,11,32,11,1);RR(44,15,48,15,1);RR(54,12,58,12,1);RR(70,13,76,13,1);RR(86,11,92,11,1);RR(104,13,112,13,1);
+RR(76,13,77,17,1);RR(96,9,97,17,1);RR(36,16,38,17,1);
+const Wd=COLS*8,Ht=ROWS*8;
+const surfY=tx=>{for(let r=2;r<ROWS;r++)if(solidT(tx,r)&&!solidT(tx,r-1))return r*8;return Ht};
+
+/* 살 타일: 근육결, 혈관, 점액 광택 */
+function buildTiles(){
+  const S=new Uint8Array(Wd*Ht),I=new Img(Wd,Ht);
+  for(let py=0;py<Ht;py++)for(let px=0;px<Wd;px++){
+    const tx=px>>3,ty=py>>3;if(!solidT(tx,ty))continue;let s=1;
+    if(ty<ROWS-1&&!solidT(tx,ty+1)){const cut=Math.floor(fbm(px*.2,ty*5,1e6,71)*5);if((py&7)>=8-cut)s=0}
+    if(s&&tx>0&&!solidT(tx-1,ty)&&(px&7)<2&&fbm(px*.3,py*.3,1e6,72)<.42)s=0;
+    if(s&&tx<COLS-1&&!solidT(tx+1,ty)&&(px&7)>5&&fbm(px*.3,py*.3,1e6,73)<.42)s=0;
+    S[py*Wd+px]=s}
+  // 점액이 늘어진 가닥(뾰족한 고드름 대신)
+  for(let ty=0;ty<ROWS-1;ty++)for(let tx=0;tx<COLS;tx++){
+    if(!solidT(tx,ty)||solidT(tx,ty+1))continue;
+    for(let i=0;i<8;i++){const px=tx*8+i;if(hash(px,ty,77)>.9){const L=5+Math.floor(hash(px,ty,78)*12);
+      for(let k=0;k<L;k++){const py=ty*8+7+k;if(py>=Ht||(solidT(tx,py>>3)&&k>0))break;S[py*Wd+px]=1}
+      if(px+1<Wd&&ty*8+7+L<Ht){S[(ty*8+7+L)*Wd+px]=1;S[(ty*8+8+L)*Wd+px]=1;S[(ty*8+7+L)*Wd+px+1]=1}}}}
+  const isS=(x,y)=>y<0?true:x<0||x>=Wd||y>=Ht?true:S[y*Wd+x]===1;
+  for(let py=0;py<Ht;py++)for(let px=0;px<Wd;px++){
+    if(!S[py*Wd+px])continue;
+    let dUp=0;while(dUp<10&&isS(px,py-dUp-1))dUp++;
+    const f=vnoise(px*.13,py*.035,1e6,41)*.55+fbm(px*.045,py*.05,1e6,42)*.45;
+    let c=mix([86,26,40],[196,96,90],clamp(f*1.3-.05,0,1));
+    // 근육 섬유 줄무늬
+    if(((px*7+Math.floor(vnoise(px*.05,py*.1,1e6,43)*9))%5)===0)c=sh(c,.84);
+    // 혈관
+    const vv=Math.abs(fbm(px*.05+3,py*.05,1e6,44)-.5)*2;
+    if(vv<.032)c=mix(c,[84,50,130],.75);
+    // 모공과 종기
+    const pr=vnoise(px*.4,py*.4,1e6,45);if(pr>.84)c=mix(c,[40,8,16],.7);else if(pr>.8)c=mix(c,[220,150,140],.3);
+    // 점액 광택
+    if(dUp===0)c=mix([226,190,120],c,.25+hash(px,py,3)*.2);
+    else if(dUp===1)c=mix([206,110,120],c,.5);
+    else if(dUp===2&&hash(px,py,4)<.35)c=mix(c,[196,120,120],.5);
+    if(py<Ht-1&&!isS(px,py+1))c=mix([255,214,200],c,.25+hash(px,py,6)*.3);   // 천장/아랫면의 젖은 광택
+    if(px>0&&!isS(px-1,py))c=sh(c,1.25);
+    if(px<Wd-1&&!isS(px+1,py))c=sh(c,.72);
+    // 소화액 근처는 누런 초록으로 부식
+    const ax=px-410,ay=py-150,dd=Math.hypot(ax/110,ay/32);if(dd<1&&py>=144)c=mix(c,[150,170,60],(1-dd)*.55);
+    if(py>150)c=sh(c,1-(py-150)/34*.8);
+    I.set(px,py,c)}
+  return I.done()}
+
+/* ============ 배경 ============ */
+function buildFar(w,h){
+  const I=new Img(w,h),ST=5;
+  const tubes=[];for(let k=0;k<5;k++)tubes.push({y:34+k*34,ph:k*2.1,th:15+(k%3)*5});
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    let c=mix([16,4,10],[46,10,20],y/h);const b=bay(x,y);
+    const n=fbm(x*.02,y*.03,1e6,31);c=mix(c,[110,30,44],clamp((n-.45)*1.5,0,.55));
+    for(const tb of tubes){
+      const yc=tb.y+Math.sin(x*.018+tb.ph)*22+Math.sin(x*.047+tb.ph*1.3)*6,d=(y-yc)/tb.th;
+      if(Math.abs(d)<1){const nr=Math.sqrt(1-d*d),lit=clamp(.5-d*.55+nr*.25,0,1);
+        let tc=mix([38,8,20],[150,58,70],lit);
+        if(((x*.3+tb.ph*5)%6)<1)tc=sh(tc,.78);
+        const vv=Math.abs(fbm(x*.06,y*.06,1e6,33+tb.ph|0)-.5)*2;if(vv<.035)tc=mix(tc,[84,40,120],.7);
+        if(Math.abs(d)>.9)tc=sh(tc,.6);
+        c=tc}}
+    for(const [gx,gy,gr] of[[80,60,46],[260,120,56],[360,50,40]]){const dd=Math.hypot(x-gx,y-gy);if(dd<gr&&b<Math.pow(1-dd/gr,1.4)*.6)c=mix(c,[170,182,60],.5)}
+    c=sh(c,.42);c=[Math.floor(c[0]/ST+b)*ST,Math.floor(c[1]/ST+b)*ST,Math.floor(c[2]/ST+b)*ST];
+    I.set(x,y,c)}
+  return I.done()}
+function buildMid(w,h){
+  const I=new Img(w,h),BW=128,base=h-36;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const k=Math.round((x-64)/BW),cx0=64+k*BW,hw=12+5*Math.sin(y*.05+k)+4*Math.sin(y*.11+k*2),u=(x-cx0)/hw;
+    let c=null;
+    if(Math.abs(u)<=1&&y<base){
+      c=mix([138,52,66],[64,16,30],clamp((u+1)/2*1.1,0,1));
+      if(((x-cx0+hw)*1.6+Math.floor(vnoise(x*.1,y*.1,1e6,5)*4))%4<1)c=sh(c,.8);
+      if(y%34<2)c=sh(c,.6);
+      const vv=Math.abs(fbm(x*.06,y*.04,1e6,8)-.5)*2;if(vv<.035)c=mix(c,[84,44,120],.7);
+      if(Math.abs(u)>.88)c=sh(c,.72)
+    }else if(y<26+10*Math.sin(x*.05)+6*hash(x>>2,1,2)){c=mix([46,10,22],[90,28,40],fbm(x*.05,y*.1,1e6,9));if(y>20+8*Math.sin(x*.05))c=mix(c,[220,170,150],.2)}
+    else if(y>=base){c=mix([30,8,16],[70,20,32],fbm(x*.05,y*.05,1e6,10))}
+    else{
+      // 기둥 사이로 늘어진 막 (반투명)
+      const L=40+30*Math.sin(x*.045+k*1.7)+hash(x>>3,2,3)*14+Math.abs(Math.sin(x*.18))*8;
+      if(y<L){const vv=Math.abs(fbm(x*.05,y*.05,1e6,12)-.5)*2*1.9;let mc=mix([204,116,138],[150,70,96],y/L);if(vv<.07)mc=[110,40,80];if(y>L-3)mc=[236,170,176];I.set(x,y,sh(mc,.55),y>L-3?150:90);continue}
+      // 창: 누런 초록으로 빛나는 구멍
+      if(Math.hypot((x-cx0-BW/2)/22,(y-70)/36)<1&&hash(k,7,1)>.2){const d=Math.hypot((x-cx0-BW/2)/22,(y-70)/36);I.set(x,y,mix([196,210,80],[110,130,40],d),170)}}
+    if(c){c=sh(c,.5);if(y>base-38){const a=Math.pow((y-(base-38))/40,1.5)*.4;if(bay(x,y)<a)c=mix(c,[70,24,40],.5)}I.set(x,y,c)}}
+  return I.done()}
+function buildNear(w,h){
+  const I=new Img(w,h);
+  const polyps=[];for(let x=40;x<w-20;x+=90+Math.floor(hash(x,1,1)*60))polyps.push({x,len:50+Math.floor(hash(x,2,2)*60),wd:10+Math.floor(hash(x,3,3)*10)});
+  polyps.forEach(p=>{
+    for(let y=0;y<p.len+p.wd;y++){const t=y/(p.len+p.wd);let hw=y<p.len*.5?3+t*4:p.wd*Math.sqrt(Math.max(0,1-Math.pow((y-p.len*.55)/(p.wd+p.len*.45),2)));if(y<p.len*.5)hw=2.5+y*.04;
+      for(let x=-Math.ceil(hw);x<=Math.ceil(hw);x++){const u=x/Math.max(hw,1);if(Math.abs(u)>1)continue;
+        let c=mix([104,38,54],[22,4,12],clamp((u+1)/2*1.1,0,1));
+        const vv=Math.abs(fbm(p.x*.1+x*.08,y*.06,1e6,15)-.5)*2;if(vv<.04)c=mix(c,[70,36,100],.7);
+        if(y>p.len*.55&&hash(x+p.x,y,2)>.992)c=[255,220,220];
+        if(Math.abs(u)>.88)c=sh(c,.65);
+        const sx=p.x+x+Math.round(Math.sin(y*.05+p.x)*2);I.set(sx,y,c)}}
+    // 끝에서 늘어지는 가닥
+    for(let y=p.len+p.wd;y<p.len+p.wd+14;y++)I.set(p.x+Math.round(Math.sin(y*.3)*1),y,[220,190,110],255-(y-p.len-p.wd)*10)});
+  for(let y=h-40;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4;if(I.d.data[i+3]&&bay(x,y)<(y-(h-40))/40*.9)I.d.data[i+3]=0}
+  return I.done()}
+function buildFg(w,h){
+  const I=new Img(w,h);
+  for(let x=0;x<w;x+=2){const hh=6+Math.floor(hash(x>>1,0,60)*16*(hash(x>>4,1,61)>.5?1.3:.5)),ph=Math.sin(x*.2);
+    for(let r=0;r<hh;r++){const wd=Math.max(1,Math.round(2*(1-r/hh)+.6));for(let i=0;i<wd;i++)I.set(x+i,h-1-r,r>hh*.7?[120,40,56]:[14,3,8])}}
+  for(let x=0;x<w;x++){if(hash(x,1,51)>.97){const L=10+Math.floor(hash(x,2,52)*28);for(let r=0;r<L;r++)I.set(x,r,r>L-3?[226,190,110]:[24,6,14])}}
+  [].forEach(([cx0,pw])=>{for(let y=0;y<h;y++)for(let x=cx0-pw/2;x<=cx0+pw/2;x++){const u=(x-cx0)/(pw/2*(1+.1*Math.sin(y*.07)));if(Math.abs(u)>1)continue;I.set(x,y,u<-.7?[90,24,40]:u>.6?[8,1,4]:[20,4,10])}});
+  return I.done()}
+function buildFog(col,seed){
+  const w=256,h=48,I=new Img(w,h);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const n=fbm(x/22,y/9,w/22,seed),env=Math.sin(y/(h-1)*Math.PI),a=clamp((n-.38)*2.6,0,1)*env,lv=Math.floor(a*3+bay(x,y)*.99);if(lv>0)I.set(x,y,col,Math.min(255,lv*58))}
+  return I.done()}
+
+/* ============ 빌드 ============ */
+const tilesC=buildTiles();
+const farC=buildFar(Math.round(VW+(Wd-VW)*FAR_F),VH),midC=buildMid(Math.round(VW+(Wd-VW)*MID_F),VH),nearC=buildNear(Math.round(VW+(Wd-VW)*NEAR_F),VH),fgC=buildFg(Math.round(VW+(Wd-VW)*FG_F),VH);
+const fogA=buildFog([190,120,110],3),fogB=buildFog([150,170,80],8);
+const vig=(()=>{const I=new Img(VW,VH);for(let y=0;y<VH;y++)for(let x=0;x<VW;x++){const nx=(x-160)/160,ny=(y-92)/92,d=nx*nx*.55+ny*ny*.5,a=clamp((d-.22)*.85,0,.7),lv=Math.floor(a*7+bay(x,y)*.99);if(lv>0)I.set(x,y,[20,0,6],lv/7*230)}return I.done()})();
+
+/* ============ 스프라이트와 동적 부품 ============ */
+const cv=document.getElementById("cv"),cx=cv.getContext("2d");cx.imageSmoothingEnabled=false;
+const rc=(x,y,w,h,c,a)=>{if(a!=null)cx.globalAlpha=a;cx.fillStyle=c;cx.fillRect(Math.round(x),Math.round(y),w,h);if(a!=null)cx.globalAlpha=1};
+function disc(x,y,r){for(let dy=-r;dy<=r;dy++){const w=Math.floor(Math.sqrt(r*r-dy*dy));cx.fillRect(Math.round(x-w),Math.round(y+dy),w*2+1,1)}}
+function glow(x,y,r,col,a){if(x<-r||x>VW+r||y<-r||y>VH+r)return;cx.globalCompositeOperation="lighter";cx.fillStyle=css(col,a);for(let k=0;k<6;k++)disc(x,y,Math.max(1,Math.round(r*(1-k*.16))));cx.globalCompositeOperation="source-over"}
+const PX=150,PY=144;   // 시안에서 서 있는 캐릭터 위치
+const oy=(x,t)=>Math.round(Math.sin(t*1.3+x*.015)*1.5+Math.sin(x*.03-t*1.5)*1.1);   // 숨쉬기 + 연동운동 파동
+let CAMX=0;
+
+/* 융털(살점 풀) */
+const villi=[];for(let tx=2;tx<COLS-2;tx++){const y=surfY(tx);if(y>=Ht-8)continue;for(let i=0;i<8;i+=2){const px=tx*8+i;if(hash(px,y,41)>.55)villi.push({x:px,y,h:2+Math.floor(hash(px,y,42)*4),ph:hash(px,y,43)*6.28})}}
+function drawVilli(t){villi.forEach(v=>{if(v.x<CAMX-4||v.x>CAMX+VW+4)return;const bY=v.y+oy(v.x,t),tip=Math.sin(t*2.2+v.ph+v.x*.02)*1.8*(v.h/5);
+  for(let r=0;r<v.h;r++){const o=Math.round(tip*Math.pow(r/v.h,1.6));rc(v.x+o,bY-1-r,1,1,r>=v.h-1?"#f0b8b8":r>v.h*.5?"#d87884":"#9a3a4c")}})}
+
+/* 벽의 눈 */
+const EYES=[{x:232,y:40,r:8,s:1},{x:680,y:40,r:8,s:2},{x:7,y:78,r:5,s:3},{x:953,y:78,r:5,s:4},{x:392,y:20,r:6,s:5}];
+function drawEye(e,t){
+  const ry=Math.round(e.r*.62),blink=hash(Math.floor(t*1.2+e.s*3),e.s,5)>.9,open=clamp(.55+.5*Math.sin(t*.3+e.s)-(blink?.9:0),0,1),h=Math.max(.8,ry*open);
+  const dx=clamp((PX-e.x)/60,-1,1),dy=clamp((PY-30-e.y)/60,-1,1);
+  for(let y=-ry-3;y<=ry+3;y++)for(let x=-e.r-3;x<=e.r+3;x++){
+    const sock=(x/(e.r+3))**2+(y/(ry+3))**2,eye=(x/e.r)**2+(y/h)**2;
+    if(sock>1)continue;
+    let c;
+    if(eye<=1){
+      const ix=x-dx*e.r*.35,iy=y-dy*h*.5,ir=Math.hypot(ix/(e.r*.5),iy/Math.max(h*.9,1));
+      if(ir<.28&&Math.abs(ix)<=1.2)c=[8,0,4];
+      else if(ir<1)c=mix([200,210,50],[120,150,30],ir);
+      else{c=[232,222,170];if(hash(x,y,7)>.86)c=[200,70,70];if(eye>.8)c=mix(c,[170,70,80],.5)}
+      if(ix===-1&&iy===-1&&ir<1)c=[255,255,240]}
+    else{c=mix([140,50,66],[70,16,30],sock);if(sock>.7)c=sh(c,.8);if(hash(x,y,3)>.9)c=[220,150,140]}
+    cx.fillStyle=css(c);cx.fillRect(Math.round(e.x+x),Math.round(e.y+y),1,1)}}
+
+/* 문 = 입 */
+function drawMouth(side,t){
+  const mx=side==="L"?4:Wd-4,my=124,rx=18,ry=34,open=.5+.5*Math.sin(t*.55+(side==="L"?0:2.4)),ri=.22+.5*open;
+  for(let dy=-ry-4;dy<=ry+4;dy++)for(let dx=-rx-3;dx<=rx+3;dx++){
+    const px=mx+dx,py=my+dy;if(px<0||px>=Wd)continue;
+    const r=Math.sqrt((dx/rx)**2+(dy/ry)**2);let c=null;
+    if(r<ri){c=mix([6,0,4],[34,6,16],r/ri);if(hash(px,py,9)>.985)c=[200,180,100]}
+    else if(r<1){const a=Math.atan2(dy/ry,dx/rx),fold=Math.sin(a*14+r*3);c=mix([112,32,52],[206,92,100],fold*.5+.5);c=sh(c,.62+.6*(r-ri)/(1-ri));if(hash(px,py,2)>.95)c=[255,210,200];if(r>.9)c=sh(c,.8)}
+    else if(r<1.16){c=[70,14,30]}
+    if(c){cx.fillStyle=css(c);cx.fillRect(px,py,1,1)}}
+  if(open>.12)for(let k=0;k<18;k++){const a=k/18*Math.PI*2,rr=ri+.02,px=Math.round(mx+Math.cos(a)*rx*rr),py=Math.round(my+Math.sin(a)*ry*rr),ln=2+Math.round(open*3);
+    if(px<2||px>=Wd-2)continue;for(let q=0;q<ln;q++){const qx=Math.round(px-Math.cos(a)*q),qy=Math.round(py-Math.sin(a)*q*(ry/rx));rc(qx,qy,1,1,q===ln-1?"#fff6dc":"#d8cca4")}}
+  for(let k=0;k<5;k++){const x0=mx+(k-2)*5+(side==="L"?8:-8),len=10+Math.round(Math.sin(t*1.6+k*1.9)*6+open*10);for(let q=0;q<len;q++)rc(x0+Math.round(Math.sin(t*2+k+q*.2)),my+ry*.5*ri+q,1,1,q%3?"#e8d890":"#fff4c0",.8-q/len*.5)}}
+
+/* 덩굴 손 */
+const TEND=[{x:232,y:62,ang:1.1,N:16,L:7,ph:0,tipS:1},{x:680,y:62,ang:1.9,N:15,L:7,ph:2,tipS:1},{x:16,y:112,ang:-.1,N:12,L:7,ph:4,tipS:1},{x:944,y:112,ang:3.2,N:12,L:7,ph:1,tipS:1}];
+function drawTendril(td,t){
+  const cyc=(t*.8+td.ph)%7,strike=cyc>5.2&&cyc<6.4,k=strike?Math.sin((cyc-5.2)/1.2*Math.PI):0;
+  let x=td.x,y=td.y,a=td.ang;const ta=Math.atan2(PY-40-td.y,PX-td.x);
+  for(let i=0;i<td.N;i++){const f=i/td.N;
+    a=td.ang+Math.sin(t*1.1+i*.45+td.ph)*.32*f+(strike?(ta-td.ang)*k*f*.9:0)+Math.sin(t*3+i)*.04;
+    const th=Math.max(1,Math.round(5*(1-f)+1));
+    for(let s=0;s<td.L;s++){x+=Math.cos(a);y+=Math.sin(a);
+      for(let q=0;q<th;q++){const lit=q<th*.35;cx.fillStyle=lit?"#e08a96":q>th*.75?"#4c1224":"#b04a5e";cx.fillRect(Math.round(x),Math.round(y+q-th/2),1,1)}}
+    if(i%2===0&&th>2)rc(x,y+th/2+1,1,1,"#f0b8c0")}
+  rc(x-2,y-2,5,5,"#6a1a30");rc(x-1,y-1,3,3,"#1a0208");rc(x-2,y-2,1,1,"#f6e8c0");rc(x+2,y-2,1,1,"#f6e8c0");rc(x-2,y+2,1,1,"#f6e8c0");rc(x+2,y+2,1,1,"#f6e8c0")}
+
+/* 포낭 + 애벌레 */
+const CYST=[{x:352,per:11,o:0},{x:404,per:9,o:3},{x:468,per:13,o:6}],larvae=[];
+function drawCyst(c,t,dt){
+  const ph=((t+c.o)%c.per)/c.per,pulse=1+.08*Math.sin(t*3+c.x),burst=ph>.8&&ph<.8+.012;
+  if(burst&&!c.b){c.b=true;for(let i=0;i<9;i++)parts.push({x:c.x,y:40,vx:(Math.random()-.5)*60,vy:-20-Math.random()*30,l:.8,a:0,f:1,c:i%2?"#e6c870":"#f08a98",g:200});
+    for(let i=0;i<2;i++)larvae.push({x:c.x+(i?5:-5),y:40,vy:0,dir:i?1:-1,t:0,life:7})}
+  if(ph<.8)c.b=false;
+  const stalk=18;for(let y=16;y<16+stalk;y++){rc(c.x-1,y,3,1,y%3?"#8a2a44":"#c05a6c");rc(c.x,y,1,1,"#e8a0aa")}
+  if(ph>=.8+.012){const k=clamp((ph-.812)/.18,0,1),r=Math.round(2+k*6);cx.fillStyle="#7a2040";disc(c.x,16+stalk+r*.6,r);return}
+  const r=Math.round(8*pulse*(ph>.7?1+(ph-.7)*1.6:1)),cy=16+stalk+8;
+  cx.fillStyle="#6a1830";disc(c.x,cy,r+1);cx.fillStyle="rgba(214,130,148,.92)";disc(c.x,cy,r);cx.fillStyle="rgba(240,170,180,.9)";disc(c.x-1,cy-1,Math.round(r*.72));
+  for(let i=0;i<3;i++){const a=t*(1+i*.4)+i*2.1;cx.fillStyle="#4a0c20";const lx=c.x+Math.cos(a)*r*.45,ly=cy+Math.sin(a*1.3)*r*.45;rc(lx,ly,3,1,"#4a0c20");rc(lx+Math.sin(a)*2,ly+1,2,1,"#4a0c20")}
+  for(let i=0;i<4;i++){const vx=c.x-r*.5+hash(i,c.x,1)*r;rc(vx,cy-r+2,1,r*1.6,"#7a2a60",.5)}
+  rc(c.x-Math.round(r*.45),cy-Math.round(r*.6),2,2,"#fff0f0");
+  if(ph>.7)glow(c.x,cy,14,[255,120,140],.03*(ph-.7)*10)}
+function drawLarvae(t,dt){
+  for(let i=larvae.length-1;i>=0;i--){const l=larvae[i];l.t+=dt;if(l.t>l.life){larvae.splice(i,1);continue}
+    const fy=surfY(Math.floor(l.x/8)),fl=fy+oy(l.x,t);
+    if(l.y<fl){l.vy+=500*dt;l.y+=l.vy*dt;if(l.y>=fl){l.y=fl;l.vy=0}}
+    else{l.x+=l.dir*14*dt;if(l.x<24||l.x>Wd-24)l.dir*=-1;l.y=fl}
+    const al=l.t>l.life-1?l.life-l.t:1,w=Math.sin(t*10+i);
+    for(let s=0;s<6;s++){const sy=-Math.round(Math.sin(s*1.1+t*9)*1.2),c=s===0?"#e8dca0":s%2?"#c07a8a":"#a8566a";rc(l.x-l.dir*s*1.5+0,l.y-2+sy,2,2,c,al)}
+    rc(l.x+l.dir*2,l.y-3,1,1,"#ff3030",al)}}
+
+/* 눈알 포탑 + 담즙 덩이 */
+const TUR={x:616,y:102,r:7},globs=[];
+function drawTurret(t,dt){
+  const cyc=(t*.8)%5.5,charge=clamp((cyc-3.6)/1,0,1);
+  drawEye({x:TUR.x,y:TUR.y,r:TUR.r,s:9},t);
+  if(charge>0){glow(TUR.x,TUR.y,14+charge*8,[255,70,50],.03*charge);rc(TUR.x-1,TUR.y-1,3,3,"#ff4030",charge)}
+  if(cyc>4.6&&!TUR.f){TUR.f=true;const a=Math.atan2(PY-40-TUR.y,PX-TUR.x);globs.push({x:TUR.x-8,y:TUR.y,vx:Math.cos(a)*110,vy:Math.sin(a)*110-30,l:3})}
+  if(cyc<4.4)TUR.f=false;
+  for(let i=globs.length-1;i>=0;i--){const g=globs[i];g.l-=dt;if(g.l<=0){globs.splice(i,1);continue}
+    g.vy+=170*dt;g.x+=g.vx*dt;g.y+=g.vy*dt;
+    const sy=surfY(Math.floor(g.x/8));if(g.y>sy-2&&sy<Ht-8){for(let k=0;k<8;k++)parts.push({x:g.x,y:sy-2,vx:(Math.random()-.5)*70,vy:-30-Math.random()*40,l:.6,a:0,f:1,c:k%2?"#b6d040":"#e8f080",g:260});globs.splice(i,1);continue}
+    cx.fillStyle="#5a7a18";disc(g.x,g.y,3);cx.fillStyle="#b6d040";disc(g.x-.5,g.y-.5,2);rc(g.x-1,g.y-2,1,1,"#f4ffb0");glow(g.x,g.y,10,[160,220,60],.03)}}
+
+/* 소화액 */
+const AC0=320,AC1=504;
+function acidTop(t){return Ht-16-(8+24*(.5+.5*Math.sin(t*.4-1)))}
+function drawAcid(t){
+  const top=acidTop(t),sx0=Math.max(AC0,CAMX-2),sx1=Math.min(AC1,CAMX+VW+2);
+  for(let x=sx0;x<sx1;x++){
+    const w1=Math.sin(x*.4+t*2.4)+Math.sin(x*.15-t*1.3)*.9,ty=Math.round(top+(w1>1.1?-1:0));
+    for(let y=ty;y<Ht-16;y++){const d=(y-ty)/Math.max(1,Ht-16-ty);cx.fillStyle=css(mix([170,200,50],[64,82,16],clamp(d*1.1,0,1)),.78);cx.fillRect(x,y,1,1)}
+    cx.fillStyle=w1>.9?"rgba(246,255,170,.95)":"rgba(196,226,80,.9)";cx.fillRect(x,ty,1,1);
+    if(hash(x,Math.floor(t*3),90)>.985){cx.fillStyle="rgba(255,255,210,.9)";cx.fillRect(x,ty+1+Math.floor(hash(x,1,2)*8),1,1)}}
+  for(let k=0;k<7;k++){const bx=AC0+12+hash(k,3,3)*(AC1-AC0-24),ph=((t*.5+k*.31)%1),by=top+10-ph*(10+(Ht-16-top)*.5);
+    if(by>top-1&&by<Ht-16){cx.strokeStyle="rgba(240,255,170,.8)";cx.lineWidth=1;cx.beginPath();cx.arc(Math.round(bx)+.5,Math.round(by)+.5,1+ph*2,0,6.3);cx.stroke()}
+    if(ph>.92)for(let q=0;q<3;q++)parts.push({x:bx,y:top,vx:(Math.random()-.5)*30,vy:-20-Math.random()*20,l:.4,a:0,f:1,c:"#e6ff80",g:200})}
+  glow((AC0+AC1)/2,top,80,[170,210,60],.03);
+  for(let k=0;k<5;k++){const q=((t*.3+k*.2)%1);rc(AC0+14+hash(k,5,5)*(AC1-AC0-28)+Math.sin(t+k)*4,top-q*40,1,2,"#d8f090",.35*(1-q))}}
+
+/* 파티클/드립 */
+const parts=[],spores=[];
+(function(){let s=3;const r=()=>{s=(s*16807)%2147483647;return(s-1)/2147483646};for(let i=0;i<60;i++)spores.push({x:r()*Wd,y:20+r()*140,ph:r()*6.28,s:6+r()*10,g:r()<.4})})();
+const DRIP=[];for(let tx=6;tx<COLS-6;tx++){const y=(()=>{for(let r=0;r<ROWS;r++)if(!solidT(tx,r))return r*8;return 0})();if(y>0&&y<80&&hash(tx,1,7)>.82)DRIP.push({x:tx*8+4,y:y,per:3+hash(tx,2,2)*4,o:hash(tx,3,3)*6})}
+function drawPlayer(x,y,t){
+  cx.fillStyle="rgba(0,0,0,.4)";cx.fillRect(x-8,y,16,1);
+  if(typeof PFX==="undefined")return;
+  const p=Object.assign({},PFX.STAND,{thick:.72,x:0,y:0});p.crouch=.4+.5*Math.sin(t*2.4);
+  const pp=PFX.posedParts(p).slice().sort((a,b)=>a.z-b.z);
+  for(const q of pp)for(let i=0;i<q.n;i++){const c=q.color[i];cx.fillStyle=`rgb(${c&255},${(c>>>8)&255},${(c>>>16)&255})`;cx.fillRect(Math.round(x+q.xs[i]),Math.round(y+q.ys[i]),1,1)}}
+function fogDraw(tex,par,y,speed,alpha,t){const o=((Math.floor(CAMX*par+t*speed)%256)+256)%256;cx.globalAlpha=alpha;for(let k=-1;k<2;k++)cx.drawImage(tex,k*256-o,Math.round(y));cx.globalAlpha=1}
+
+/* 뼈 (소화되다 만 것) */
+const bonesC=(()=>{const c=mk(Wd,Ht),x=c.getContext("2d");
+  const rib=(bx,by,n)=>{for(let k=0;k<n;k++){for(let i=0;i<9;i++){const a=i/8*Math.PI;x.fillStyle="#c4bea8";x.fillRect(bx+k*5+Math.round(Math.sin(a)*4)-2,by-Math.round(Math.cos(a)*5)-5,1,1);if(i%2===0){x.fillStyle="#82796a";x.fillRect(bx+k*5+Math.round(Math.sin(a)*4)-1,by-Math.round(Math.cos(a)*5)-5,1,1)}}}x.fillStyle="#c4bea8";x.fillRect(bx-1,by-6,n*5+2,1)};
+  rib(318,170,4);rib(478,171,3);
+  x.fillStyle="#c4bea8";x.fillRect(340,172,9,2);x.fillRect(338,171,2,3);x.fillRect(348,171,2,3);
+  POS(x,330,178,[".xxxxx.","xxxxxxx","xoxxxox","xxxxxxx",".xxdxx."],{x:H2("#c4bea8"),d:H2("#82796a"),o:[16,10,22]});
+  // 벽에 박힌 검 (누군가의 기억)
+  for(let i=0;i<14;i++){x.fillStyle=i<10?"#b8bcd0":"#7a7c94";x.fillRect(150+Math.round(i*.2),130-i,1,1)}
+  x.fillStyle="#caa050";x.fillRect(146,129,9,2);x.fillStyle="#6a4a30";x.fillRect(150,119,2,9);
+  return c})();
+
+/* ============ 프레임 ============ */
+let camX=+Q.get("cam")||0,fixed=Q.has("cam"),tm=+Q.get("t")||0,last=performance.now(),dir=1,idle=99;
+const keys={};addEventListener("keydown",e=>{keys[e.key]=1;idle=0});addEventListener("keyup",e=>{keys[e.key]=0});
+const bar=document.getElementById("dig"),barT=document.getElementById("digt");
+function beatOf(t){const b=(t*1.1)%1;return Math.pow(Math.max(0,1-b*5),2)+.6*Math.pow(Math.max(0,1-((b-.3+1)%1)*6),2)}
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;tm+=dt;idle+=dt;const t=tm;
+  if(!fixed){const m=(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0);if(m)camX+=m*180*dt;else if(idle>3)camX+=dir*26*dt;if(camX>Wd-VW){camX=Wd-VW;dir=-1}if(camX<0){camX=0;dir=1}}
+  CAMX=Math.round(camX);const C=CAMX,beat=beatOf(t);
+  cx.clearRect(0,0,VW,VH);
+  cx.drawImage(farC,-Math.round(camX*FAR_F),0);
+  cx.globalCompositeOperation="lighter";cx.fillStyle=css([200,50,60],.05+.07*beat);cx.fillRect(0,0,VW,VH);cx.globalCompositeOperation="source-over";
+  cx.drawImage(midC,-Math.round(camX*MID_F),0);
+  fogDraw(fogA,.5,90,3,.45,t);
+  cx.drawImage(nearC,-Math.round(camX*NEAR_F),0);
+  fogDraw(fogB,.85,118,6,.35,t);
+  cx.save();cx.translate(-C,0);
+  drawAcid(t);
+  for(let x=C-2;x<C+VW+2;x+=2){const xx=Math.max(0,x&~1);if(xx>=Wd)break;cx.drawImage(tilesC,xx,0,2,Ht,xx,oy(xx,t),2,Ht)}
+  cx.drawImage(bonesC,0,0);
+  drawVilli(t);
+  EYES.forEach(e=>{if(e.x<C-12||e.x>C+VW+12)return;drawEye(e,t)});
+  drawMouth("L",t);drawMouth("R",t);
+  TEND.forEach(td=>drawTendril(td,t));
+  CYST.forEach(c=>drawCyst(c,t,dt));
+  drawLarvae(t,dt);drawTurret(t,dt);
+  drawPlayer(PX,PY+oy(PX,t),t);
+  cx.restore();
+  // 드립과 포자
+  DRIP.forEach(d=>{const ph=((t+d.o)%d.per)/d.per,sx=d.x-C;if(sx<0||sx>=VW)return;if(ph<.15)rc(sx,d.y+ph*30,1,2,"#e6d27a");else{const y=d.y+4+(ph-.15)*(PY-d.y)*1.2;if(y<PY)rc(sx,y,1,2,"#e6d27a",.9);else if(ph<.35)rc(sx-1,PY,3,1,"#e6d27a",1-(ph-.15)*4)}});
+  for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.a+=dt;if(p.a>p.l){parts.splice(i,1);continue}p.vy+=(p.g||0)*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;cx.globalAlpha=1-p.a/p.l;cx.fillStyle=p.c;cx.fillRect(Math.round(p.x-C),Math.round(p.y),1,1)}
+  cx.globalAlpha=1;
+  spores.forEach(s=>{const mx=s.x+Math.sin(t*.3+s.ph)*12-C,yy=20+((s.y-t*s.s*.2)%150+150)%150,al=.25+.35*Math.sin(t*1.3+s.ph);if(mx<0||mx>=VW)return;cx.fillStyle=s.g?`rgba(220,236,110,${al.toFixed(2)})`:`rgba(255,180,190,${al.toFixed(2)})`;cx.fillRect(Math.round(mx),Math.round(yy),1,1)});
+  fogDraw(fogA,1.15,142,9,.5,t);
+  cx.drawImage(fgC,-Math.round(camX*FG_F),0);
+  // 연동운동 파동 (살갗을 스치는 띠)
+  {const bw=((t*45)%(Wd+300))-150-C;cx.globalCompositeOperation="lighter";for(let i=-10;i<=10;i++){const a=(1-Math.abs(i)/10)*.07;cx.fillStyle=css([220,60,70],a);cx.fillRect(Math.round(bw+i*5),0,5,VH)}cx.globalCompositeOperation="source-over"}
+  glow(PX-C,110,60,[200,60,70],.012);
+  EYES.forEach(e=>glow(e.x-C,e.y,16,[220,230,90],.02));
+  // 심장 박동 비네트
+  cx.drawImage(vig,0,0);cx.globalAlpha=.25*beat;cx.drawImage(vig,0,0);cx.globalAlpha=1;
+  const lv=(acidTop(t)-(Ht-16-32))/(32-8)*-1+0;const pct=clamp(((Ht-16-acidTop(t))-8)/24,0,1);
+  bar.style.width=(pct*100)+"%";barT.textContent="소화액 수위 "+Math.round(pct*100)+"%";
+  requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -32,7 +32,7 @@ GitHub Pages로 올라가 있으면 휴대폰 브라우저에서 바로 열립�
 
 ## 임시 게임
 
-`game.html`은 이 에디터의 프리셋 모션으로 움직이는 횡스크롤 로그라이크 프로토타입입니다. 자세한 내용은 `docs/GAME.md`를 보세요.
+`game/` 폴더에 이 에디터의 프리셋 모션으로 움직이는 횡스크롤 로그라이크 프로토타입(`game/game.html`)과 맵 시안(`map_mock.html`, `town_mock.html`)이 있습니다. 자세한 내용은 `game/README.md`를 보세요.
 
 ## 파일
 

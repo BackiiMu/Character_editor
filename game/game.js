@@ -62,8 +62,18 @@ var SKBY={};SKILLS.forEach(function(s){SKBY[s.id]=s});
 var KEYS=["KeyQ","KeyW","KeyE","KeyR","KeyA","KeyS","KeyD","KeyF","KeyZ","KeyX"];
 var KLAB=["Q","W","E","R","A","S","D","F","Z","X"];
 var DEF_SLOTS=["glaive","sdash","bow","rifle","gdash","rise","plunge","sword","great","punch"];
-var slots=DEF_SLOTS.slice();
-try{var sv=JSON.parse(localStorage.getItem("cg_slots")||"null");if(sv&&sv.length===10)slots=sv.map(function(s){return SKBY[s]?s:null})}catch(e){}
+var QS=new URLSearchParams(location.search);
+/* 기억(스킬) 소유: 처음엔 주먹뿐이고, 마을의 유물을 만져 하나씩 얻는다. 테스트용 파라미터는 전부 연다. */
+var ALLOWALL=!!(QS.get("all")||QS.get("demo")||QS.get("run")||QS.get("keys")||QS.get("sim")||QS.get("dump"));
+var owned={punch:true};
+try{if(!QS.get("fresh")){var ow=JSON.parse(localStorage.getItem("cg_owned")||"null");if(ow)owned=ow}}catch(e){}
+owned.punch=true;
+if(ALLOWALL)SKILLS.forEach(function(s){owned[s.id]=true});
+function saveOwned(){if(ALLOWALL)return;try{localStorage.setItem("cg_owned",JSON.stringify(owned))}catch(e){}}
+function defSlots(){return DEF_SLOTS.map(function(s){return owned[s]?s:null})}
+var slots=defSlots();
+try{if(!QS.get("fresh")){var sv=JSON.parse(localStorage.getItem("cg_slots")||"null");if(sv&&sv.length===10)slots=sv.map(function(s){return SKBY[s]&&owned[s]?s:null})}}catch(e){}
+if(!slots[9]&&owned.punch&&slots.indexOf("punch")<0)slots[9]="punch";
 function saveSlots(){try{localStorage.setItem("cg_slots",JSON.stringify(slots))}catch(e){}}
 
 /* ---------- 세계 ---------- */
@@ -75,7 +85,7 @@ var keys={};
 var ROOMNAME={start:"입구 홀",combat:"던전",boss:"보스 방",treasure:"보물 방",rest:"쉼터"};
 function solidAtPx(px,py){var t=world.tile(Math.floor(px/8),Math.floor(py/8));return t===1||(t===4&&world.locked)}
 function setWorld(w){world=w;GY=w.floor;enemies=[];proj=[];parts=[];pops=[];ghosts=[];trail=[];waves=[];flash=null;snapCam=1}
-function enterTown(){mode="town";FL=null;var w=GM.buildRoom(GM.townRoom());w.kind="town";w.gate={x:w.W-110};setWorld(w);
+function enterTown(){mode="town";FL=null;var w=GM.buildRoom(GM.townRoom());w.kind="town";w.gate={x:w.W-110};w.relics=RELICS;setWorld(w);
   P.x=70;P.y=w.floor;P.vx=P.vy=0;P.on=true;P.hp=P.max;P.sk=null;P.inv=0;$("loc").textContent="마을";drawMM()}
 function startRun(){var sd=Q.get("seed");FL=GM.makeFloor(sd?+sd:(Date.now()%900000)+1);FL.rooms.forEach(function(r){r.visited=false;r.cleared=false;r.built=null;r.used={}});enterRoom(FL.start,null)}
 function enterRoom(room,from){
@@ -91,6 +101,13 @@ function enterRoom(room,from){
     w.spawns.forEach(function(sp){enemies.push(mkEnemy(sp.t,sp.x,sp.y))});w.locked=enemies.length>0;if(!w.locked)room.cleared=true}
   $("loc").textContent=(FL?"1층 · ":"")+(ROOMNAME[room.type]||"");drawMM();
   if(w.locked)toast(room.type==="boss"?"보스가 나타났다!":"적을 모두 처치하면 문이 열립니다")}
+/* 방 틀 시험: ?tpl=C01[&mirror=1][&on=o1,o2]  (rooms/rooms_bundle.js 필요) */
+function enterTemplate(id,mirror,on){
+  var tpl=null;(window.ROOM_TEMPLATES||[]).forEach(function(t){if(t.id===id)tpl=t});if(!tpl){toast("없는 방 틀 "+id);return}
+  mode="dungeon";var w=GM.fromTemplate(tpl,{mirror:mirror,on:on});w.kind="dungeon";setWorld(w);
+  P.x=w.entry.x;P.y=w.entry.y;P.vx=P.vy=0;P.on=false;P.sk=null;P.inv=1;P.hp=P.max;
+  w.spawns.forEach(function(sp){var e=mkEnemy(sp.t,sp.x,sp.y);if(sp.elite){e.hp=e.max=e.hp*3;e.w*=1.25;e.h*=1.25}enemies.push(e)});
+  $("loc").textContent="틀 시험 · "+tpl.id+" "+tpl.name+(w.mirrored?" (반전)":"")}
 function mkEnemy(t,x,y){
   var yy=y===undefined?GY:y,e={t:t,x:x,y:yy,sx:x,sy:yy,vx:0,vy:0,dir:-1,on:false,hp:30,max:30,w:14,h:10,tm:rnd(.4,1.2),hurt:0,cth:0,anim:rnd(0,6),dead:0,atk:0};
   if(t==="slime"){e.hp=e.max=34}
@@ -148,7 +165,9 @@ function tryJump(){
 function standingOnPlat(){return world.tile(Math.floor((P.x)/8),Math.floor((P.y+1)/8))===2}
 function tryPortal(){
   if(winOpen||P.sk)return;
-  if(mode==="town"&&Math.abs(P.x-world.gate.x)<22){fade=1;setTimeout(startRun,180);return}
+  if(mode==="town"){
+    for(var ri=0;ri<RELICS.length;ri++){var rl=RELICS[ri];if(Math.abs(P.x-rl.x)<14){if(owned[rl.id])toast("이미 읽은 기억입니다");else acquire(rl);return}}
+    if(Math.abs(P.x-world.gate.x)<22){fade=1;setTimeout(startRun,180);return}}
   if(mode==="dungeon"){
     var o=world.room;
     if(o.type==="boss"&&o.cleared&&Math.abs(P.x-world.W/2)<22){toast("던전을 돌파했다! 마을로 돌아갑니다");fade=1;setTimeout(enterTown,500);return}
@@ -160,11 +179,58 @@ function tryPortal(){
 var toastT=0;
 function toast(s){var m=$("msg");m.textContent=s;m.style.opacity=1;clearTimeout(toastT);toastT=setTimeout(function(){m.style.opacity=0},1400)}
 
+/* ---------- 마을 유물: 만지면 기억이 흘러들어 그 기술이 나가고 스킬창에 들어온다 ---------- */
+var RELICS=[
+ {id:"sword",who:"이름 모를 병사",item:"검",x:112},{id:"spear",who:"수비대원",item:"창",x:154},
+ {id:"glaive",who:"문지기",item:"양날창",x:196},{id:"great",who:"대장장이",item:"대검",x:238},
+ {id:"bow",who:"사냥꾼",item:"활",x:280},{id:"rifle",who:"경비병",item:"총",x:322},
+ {id:"sdash",who:"기사",item:"투구",x:364},{id:"gdash",who:"용병",item:"방패",x:406},
+ {id:"rise",who:"깃발수",item:"깃대",x:448},{id:"plunge",who:"인부",item:"망치",x:490}];
+var acqT=0;
+function acquire(r){
+  var sk=SKBY[r.id],ry=world.floor;
+  owned[r.id]=true;saveOwned();
+  var t=-1;if(sk.basic&&!slots[9])t=9;else for(var i=0;i<9;i++)if(!slots[i]){t=i;break}
+  if(t>=0){slots[t]=r.id;saveSlots()}
+  refreshHud();
+  if(t>=0&&slotEls[t]){var el=slotEls[t].root;el.classList.remove("got");void el.offsetWidth;el.classList.add("got")}
+  // 연출: 섬광, 정지, 기억이 몸으로 흘러듦, 그 기술이 곧바로 나간다
+  P.dir=r.x>=P.x?1:-1;P.vx=0;cd[r.id]=0;
+  if(sk.air){P.on=false;P.y-=26;P.vy=0}
+  var f=$("flash");f.style.transition="none";f.style.opacity=.85;void f.offsetWidth;f.style.transition="opacity .8s ease-out";f.style.opacity=0;
+  hitstop=.12;shake=5;
+  for(var k=0;k<18;k++){var a=rnd(0,TAU),sp=rnd(20,70),tx=P.x-r.x,ty=(P.y-22)-(ry-14);
+    parts.push({x:r.x+Math.cos(a)*6,y:ry-14+Math.sin(a)*6,vx:tx*2+rnd(-20,20),vy:ty*2+rnd(-20,20)-20,l:rnd(.3,.55),t:0,c:k%3?"#bfe8ff":"#fff",g:0,s:2})}
+  sparkN(r.x,ry-14,14,"#9ad0ff",110);puffRing(r.x,ry);
+  startSkillId(r.id,t>=0?t:0,true);
+  var a2=$("acq");a2.innerHTML="<small>기억을 읽었다</small><b>"+sk.name+"</b><span>"+r.who+"의 "+r.item+" · "+sk.tag+"</span><i>"+(t>=0?KLAB[t]+" 키에 등록됨":"스킬창(K)에서 배치하세요")+"</i>";
+  a2.className="show";clearTimeout(acqT);acqT=setTimeout(function(){a2.className=""},3200)}
+function relicArt(id,x,y){
+  if(id==="sword"){rect(x,y-12,2,12,"#b8bcd0");rect(x,y-12,1,12,"#e8ecff");rect(x-5,y-14,12,2,"#caa050");rect(x,y-22,2,8,"#6a4a30");rect(x-1,y-24,4,2,"#caa050");rect(x,y-6,2,5,"#7a1020")}
+  else if(id==="spear"){rect(x,y-32,1,32,"#7a5a38");rect(x-1,y-38,3,3,"#d0d4e8");rect(x,y-41,1,3,"#d0d4e8");rect(x-1,y-32,3,2,"#8a1c30")}
+  else if(id==="glaive"){rect(x,y-30,1,30,"#6a6e88");rect(x-3,y-34,7,4,"#c8ccdc");rect(x-1,y-38,3,4,"#e8ecff");rect(x-3,y-10,7,3,"#c8ccdc");rect(x,y-14,1,4,"#8a1c30")}
+  else if(id==="great"){rect(x-2,y-34,5,28,"#b8bcd0");rect(x-1,y-34,1,28,"#e8ecff");rect(x-1,y-38,3,4,"#b8bcd0");rect(x-8,y-6,17,3,"#caa050");rect(x-1,y-3,3,3,"#6a4a30");rect(x-2,y-20,2,8,"#7a1020")}
+  else if(id==="bow"){for(var i=-11;i<=11;i++)rect(x+Math.round(5-i*i/24),y-14+i,1,1,"#8a6a3a");rect(x,y-25,1,23,"#d8d0b8");rect(x+2,y-8,2,1,"#7a1020")}
+  else if(id==="rifle"){for(var j=0;j<26;j++){var ox=x+Math.round(j*.3);if(j<9){rect(ox,y-j,2,1,"#6a4a30")}else rect(ox,y-j,1,1,"#7a7e98")}rect(x+7,y-26,1,2,"#c8ccdc")}
+  else if(id==="sdash"){rect(x-4,y-8,8,2,"#6a6e88");rect(x-5,y-6,10,5,"#8a8ea8");rect(x-4,y-3,8,1,"#10101a");rect(x-5,y-1,10,1,"#5a5e78");rect(x-3,y-7,2,2,"#7a1020")}
+  else if(id==="gdash"){rect(x-4,y-15,9,11,"#36508a");rect(x-3,y-16,7,1,"#36508a");rect(x-3,y-4,7,1,"#36508a");rect(x-1,y-11,3,3,"#b8a060");rect(x-4,y-8,3,1,"#7a1020");rect(x+3,y-14,1,9,"#6a88c8")}
+  else if(id==="rise"){rect(x,y-34,1,34,"#5a4030");rect(x+1,y-33,9,2,"#7a1830");rect(x+1,y-31,8,6,"#8a2038");rect(x+1,y-25,6,3,"#7a1830");rect(x+1,y-22,3,2,"#5a1020");rect(x-1,y-36,3,2,"#caa050")}
+  else if(id==="plunge"){rect(x,y-22,2,22,"#6a4a30");rect(x-6,y-28,14,7,"#6a6e88");rect(x-6,y-28,14,2,"#9a9eb8");rect(x-3,y-23,2,2,"#7a1020")}}
+function drawRelics(){
+  var fl=world.floor,tm=performance.now()*.004;
+  RELICS.forEach(function(r){
+    var own=!!owned[r.id],x=r.x;
+    if(x<camX-30||x>camX+VW+30)return;
+    if(!own){rect(x-9,fl-34,18,34,"#9ad0ff",.05+.04*Math.sin(tm+r.x));rect(x-5,fl-30,10,30,"#bfe8ff",.05+.04*Math.sin(tm*1.3+r.x))}
+    cx.globalAlpha=own?.4:1;relicArt(r.id,x,fl);cx.globalAlpha=1;
+    if(!own){for(var k=0;k<4;k++){var a=tm*.7+k*1.7+r.x;rect(x+Math.sin(a)*7,fl-18-((tm*5+k*9+r.x)%26),1,1,k%2?"#bfe8ff":"#fff",.85)}
+      if(Math.abs(P.x-x)<14)text("UP",x-4,fl-48,"#fff")}})}
 /* ---------- 스킬 실행 ---------- */
-function startSkill(i){
-  var id=slots[i];if(!id)return false;var sk=SKBY[id];
-  if((cd[id]||0)>0)return false;
-  if(sk.air&&P.on){toast("공중에서만 쓸 수 있습니다");cd[id]=.25;return false}
+function startSkill(i){var id=slots[i];if(!id)return false;return startSkillId(id,i,false)}
+function startSkillId(id,i,force){
+  var sk=SKBY[id];
+  if(!force&&(cd[id]||0)>0)return false;
+  if(!force&&sk.air&&P.on){toast("공중에서만 쓸 수 있습니다");cd[id]=.25;return false}
   var s={d:sk,t:0,x0:sk.fr[0].x||0,prevX:sk.fr[0].x||0,hit:[],shot:{},phase:0,pt:0,canJump:false};
   P.sk=s;cd[id]=sk.cd+sk.fr.length/sk.fps*(sk.plunge?0:1);s.slot=i;
   if(!sk.fly&&!sk.plunge){/* 공중 사용 시 약간 부양 유지 */}
@@ -421,7 +487,7 @@ function drawGate(){
     rect(x-14,fl-44,28,44,"#241a38");rect(x-10,fl-40,20,40,"#0a0614");
     for(var i=0;i<14;i++){var yy=fl-38+i*2.7,a=.35+.25*Math.sin(tm+i);rect(x-9,yy,18,2,i%2?"#7a4aff":"#b48aff",a)}
     rect(x-16,fl-48,32,4,"#4a3c6a");
-    text("DUNGEON",x-13,fl-58,"#ffd06a");if(Math.abs(P.x-x)<22)text("UP",x-4,fl-68,"#fff");return}
+    text("DUNGEON",x-13,fl-58,"#ffd06a");if(Math.abs(P.x-x)<22)text("UP",x-4,fl-68,"#fff");drawRelics();return}
   var o=w.room;
   // 좌우 문
   [["L",0],["R",w.W-16]].forEach(function(d){if(!o.doors[d[0]])return;var x=d[1];
@@ -512,14 +578,18 @@ function refreshHud(){for(var i=0;i<10;i++){var el=slotEls[i],id=slots[i];el.roo
 var selCard=null,hoverCard=null,tab="all",BASIC=["punch","sword","spear","bow","rifle"];
 BASIC.forEach(function(id){SKBY[id].basic=1});
 function keyOf(id){for(var i=0;i<10;i++)if(slots[i]===id)return KLAB[i];return null}
-function assign(i,id){var j=slots.indexOf(id);if(j>=0&&j!==i){slots[j]=slots[i]}slots[i]=id;saveSlots();buildWin();refreshHud()}
+function assign(i,id){if(!owned[id])return;var j=slots.indexOf(id);if(j>=0&&j!==i){slots[j]=slots[i]}slots[i]=id;saveSlots();buildWin();refreshHud()}
 function clearSlot(i){slots[i]=null;saveSlots();buildWin();refreshHud()}
 function buildWin(){
   var tabs=$("tabs");tabs.innerHTML="";
   [["all","전체"],["basic","기본공격"],["skill","스킬"]].forEach(function(t){var b=document.createElement("button");b.textContent=t[1];b.className=tab===t[0]?"on":"";b.onclick=function(){tab=t[0];buildWin()};tabs.appendChild(b)});
   var cards=$("cards");cards.innerHTML="";
+  var nOwn=SKILLS.filter(function(s){return owned[s.id]}).length;
+  $("skwin").querySelector("h2").textContent="스킬창 · 기억 "+nOwn+"/"+SKILLS.length;
   SKILLS.filter(function(s){return tab==="all"||(tab==="basic")===!!s.basic}).forEach(function(s){
-    var c=document.createElement("div");c.className="card"+(selCard===s.id?" sel":"");c.draggable=true;var k=keyOf(s.id);
+    var c=document.createElement("div");
+    if(!owned[s.id]){c.className="card locked";c.innerHTML='<b>???</b><span class="tag">잠김</span><small>마을 어딘가에 이 기술의 기억이 남아 있다.</small>';cards.appendChild(c);return}
+    c.className="card"+(selCard===s.id?" sel":"");c.draggable=true;var k=keyOf(s.id);
     c.innerHTML="<b>"+s.name+'</b><span class="tag">'+(s.basic?"기본공격 · ":"")+s.tag+"</span><small>"+s.desc+"</small>"+(k?'<span class="on">'+k+"</span>":"");
     c.onclick=function(){selCard=selCard===s.id?null:s.id;buildWin()};
     c.ondblclick=function(){var t=s.basic&&!slots[9]?9:slots.indexOf(null);if(t<0)t=s.basic?9:8;assign(t,s.id);selCard=null;buildWin()};
@@ -538,11 +608,11 @@ function buildWin(){
       d.ondrop=function(e){e.preventDefault();var v=(e.dataTransfer.getData("text/plain")||"").split(":");
         if(v[0]==="c"){assign(i,v[1]);selCard=null;buildWin()}else if(v[0]==="s"){var a=+v[1],t=slots[i];slots[i]=slots[a];slots[a]=t;saveSlots();buildWin();refreshHud()}};
       r.appendChild(d)});kb.appendChild(r)});
-  var bi=BASIC.indexOf(slots[9]);$("bname").textContent=slots[9]?SKBY[slots[9]].name:"(비어 있음)";
-  $("bprev").onclick=function(){assign(9,BASIC[(bi<0?0:bi+BASIC.length-1)%BASIC.length])};
-  $("bnext").onclick=function(){assign(9,BASIC[(bi+1)%BASIC.length])};
+  var BO=BASIC.filter(function(id){return owned[id]}),bi=BO.indexOf(slots[9]);$("bname").textContent=slots[9]?SKBY[slots[9]].name:"(비어 있음)";
+  $("bprev").onclick=function(){assign(9,BO[(bi<0?0:bi+BO.length-1)%BO.length])};
+  $("bnext").onclick=function(){assign(9,BO[(bi+1)%BO.length])};
 }
-$("reset").onclick=function(){slots=DEF_SLOTS.slice();saveSlots();selCard=null;buildWin();refreshHud()};
+$("reset").onclick=function(){slots=defSlots();saveSlots();selCard=null;buildWin();refreshHud()};
 function toggleWin(){winOpen=!winOpen;keys={};$("skwin").className=winOpen?"open":"";if(winOpen){selCard=null;buildWin();pvT=0;requestAnimationFrame(pvLoop)}}
 $("close").onclick=toggleWin;$("skbtn").onclick=function(){this.blur();toggleWin()};
 /* 모션 미리보기 */
@@ -580,6 +650,7 @@ function frame(now){
 /* ---------- 시작 / 시험용 ---------- */
 buildHud();enterTown();
 var Q=new URLSearchParams(location.search);
+if(Q.get("tpl"))enterTemplate(Q.get("tpl"),!!Q.get("mirror"),(Q.get("on")||"").split(",").filter(Boolean));
 if(Q.get("dump")){
   startRun();var rooms=FL.rooms,strips=[],tot=0,mx=0;
   var sv={VW:VW,VH:VH,cx:cx};
@@ -607,6 +678,7 @@ if(Q.get("dump")){
   requestAnimationFrame(frame);
   toast("↑ 로 던전 입장 · K 로 스킬 배치");
   if(Q.get("run")){startRun();var rr=FL.rooms[+Q.get("run")];if(rr&&rr.id)enterRoom(rr,Q.get("from")||null)}
+  if(Q.get("goto")){P.x=+Q.get("goto");P.dir=1;if(Q.get("act"))tryPortal()}
   if(Q.get("keys"))Q.get("keys").split(",").forEach(function(k){keys[k]=1});
   if(Q.get("sim")){var n=Math.round(+Q.get("sim")*60),log=[];for(var i2=0;i2<n;i2++){update(1/60);if(i2%60===59)log.push((world.room?world.room.id:"t")+":"+Math.round(P.x)+","+Math.round(P.y)+(P.on?"g":"a")+" hp"+P.hp+" e"+enemies.filter(function(e){return!e.gone}).length)}
     var pre=document.createElement("pre");pre.id="dbg";pre.style.cssText="position:fixed;left:0;bottom:0;color:#0f0;font:10px monospace;background:#000a;margin:0;z-index:99";pre.textContent=log.join(" | ");document.body.appendChild(pre)}

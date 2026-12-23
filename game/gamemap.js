@@ -108,7 +108,34 @@ function buildRoom(o){
   return{type:o.type,style:st,cols:cols,rows:rows,W:W,H:H,T:T,g:g,floor:rf*T,doors:o.doors,doorX:doorX,spawns:spawns,props:props,torches:torches,room:o,locked:false,
     tile:function(x,y){return(x<0||x>=cols||y<0)?SOLID:y>=rows?EMPTY:g[y*cols+x]}}
 }
+/* ---------- 방 틀(rooms/*.json → rooms_bundle.js) 을 게임 월드로 바꾼다 (시험용) ---------- */
+function fromTemplate(t,o){
+  o=o||{};var cols=t.cols,rows=t.rows,W=cols*T,H=rows*T,rf=t.rf,mir=!!(o.mirror&&t.mirror);
+  var arr=t.grid.map(function(s){return s.split("")});
+  function R(c,x0,y0,x1,y1){for(var y=y0;y<=y1;y++)for(var x=x0;x<=x1;x++)if(x>=0&&y>=0&&x<cols&&y<rows)arr[y][x]=c}
+  (o.on||[]).forEach(function(gr){(t.opt[gr]||[]).forEach(function(op){R(op[0],op[1],op[2],op[3],op[4])})});
+  t.doors.forEach(function(d){var y=d.y==null?rf-5:d.y,h=d.h==null?5:d.h;
+    if(d.side==="L")R(".",0,y,1,y+h-1);else if(d.side==="R")R(".",cols-2,y,cols-1,y+h-1);else if(d.side==="U")R(".",d.x,0,d.x+d.w-1,1);else R(".",d.x,rf,d.x+d.w-1,rows-1)});
+  if(mir)arr.forEach(function(r){r.reverse()});
+  var mx=function(x){return mir?cols-1-x:x};
+  var g=new Uint8Array(cols*rows),CODE={"#":SOLID,"~":SOLID,"-":ONEWAY,"^":SPIKE};
+  for(var y=0;y<rows;y++)for(var x=0;x<cols;x++)g[y*cols+x]=CODE[arr[y][x]]||EMPTY;
+  var spawns=[];
+  t.spawns.forEach(function(s){var px=mx(s.x)*T+4;
+    if(s.k==="g")spawns.push({t:Math.random()<.55?"slime":"skel",x:px,y:s.y*T});
+    else if(s.k==="a")spawns.push({t:"bat",x:px,y:s.y*T+4});
+    else if(s.k==="e")spawns.push({t:"skel",x:px,y:s.y*T,elite:1});
+    else if(s.k==="b")spawns.push({t:"boss",x:px,y:s.y*T})});
+  var props=[];
+  t.props.forEach(function(p){if(p.k==="chest")props.push({k:"chest",x:mx(p.x)*T+4,y:p.y*T});else if(p.k==="campfire"||p.k==="fountain")props.push({k:"fountain",x:mx(p.x)*T+4,y:p.y*T})});
+  var d0=t.doors[0],side=mir?(d0.side==="L"?"R":d0.side==="R"?"L":d0.side):d0.side,sy=((d0.y==null?rf-5:d0.y)+(d0.h==null?5:d0.h))*T;
+  var torches=[];for(var tx=70;tx<W-40;tx+=140)torches.push({x:tx,y:Math.min(H-24-56,rf*T-40)});
+  var room={id:-3,type:t.type,sw:t.size[0],sh:t.size[1],style:"flat",doors:{},col:{},seed:7,depth:3,used:{},built:null};
+  return{type:t.type,style:"flat",cols:cols,rows:rows,W:W,H:H,T:T,g:g,floor:rf*T,doors:{},doorX:{},spawns:spawns,props:props,torches:torches,room:room,locked:false,
+    entry:{x:side==="R"?W-26:26,y:sy},tpl:t,mirrored:mir,
+    tile:function(x,y){return(x<0||x>=cols||y<0)?SOLID:y>=rows?EMPTY:g[y*cols+x]}}
+}
 function townRoom(){return{id:-1,type:"town",sw:2,sh:1,style:"flat",doors:{},col:{},seed:3,depth:0}}
 function testRoom(sw){return{id:-2,type:"test",sw:sw||2,sh:1,style:"flat",doors:{},col:{},seed:5,depth:0}}
-window.GM={makeFloor:makeFloor,buildRoom:buildRoom,townRoom:townRoom,testRoom:testRoom,T:T,SCW:SCW,SCH:SCH,EMPTY:EMPTY,SOLID:SOLID,ONEWAY:ONEWAY,SPIKE:SPIKE,BARRIER:BARRIER};
+window.GM={makeFloor:makeFloor,buildRoom:buildRoom,fromTemplate:fromTemplate,townRoom:townRoom,testRoom:testRoom,T:T,SCW:SCW,SCH:SCH,EMPTY:EMPTY,SOLID:SOLID,ONEWAY:ONEWAY,SPIKE:SPIKE,BARRIER:BARRIER};
 })();

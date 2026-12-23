@@ -68,6 +68,17 @@ canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelate
 #basic .nm{min-width:6em;text-align:center;font-weight:700}
 #basic small{color:var(--mut);flex:1}
 #skbtn{position:absolute;right:2%;bottom:3%;pointer-events:auto;background:rgba(20,16,32,.85);color:var(--tx);border:2px solid var(--bd);border-radius:6px;padding:.4em .9em;cursor:pointer;font-size:clamp(10px,1.5vw,15px)}
+#flash{position:absolute;inset:0;background:radial-gradient(circle at 50% 60%,#fff,#9ad0ff 55%,rgba(154,208,255,0));opacity:0;pointer-events:none}
+#acq{position:absolute;left:50%;top:30%;transform:translateX(-50%);text-align:center;opacity:0;pointer-events:none;text-shadow:0 2px 8px #000;transition:opacity .4s;white-space:nowrap}
+#acq.show{opacity:1}
+#acq small{display:block;color:#9ad0ff;letter-spacing:.35em}
+#acq b{display:block;font-size:2.3em;color:#fff;margin:.1em 0}
+#acq span{display:block;color:#d6d0ec}
+#acq i{display:block;margin-top:.5em;color:var(--ac);font-style:normal;font-weight:700}
+.slot.got{animation:got 1.8s ease-out}
+@keyframes got{0%{transform:scale(1.6);border-color:#fff;box-shadow:0 0 1.4em #9ad0ff}60%{transform:scale(1.12);border-color:var(--ac);box-shadow:0 0 .9em #9ad0ff}100%{transform:none;box-shadow:none}}
+.card.locked{cursor:default;opacity:.45;border-style:dashed}
+.card.locked b{letter-spacing:.25em}
 #err{position:fixed;left:0;right:0;top:0;background:#900;color:#fff;font:12px monospace;padding:4px;display:none;z-index:9}
 </style>
 </head>
@@ -79,10 +90,11 @@ canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelate
   <div id="hud">
    <canvas id="mm" width="150" height="72"></canvas>
    <div id="hp"><div class="bar"><div class="fill" id="hpf"></div><div class="txt" id="hpt"></div></div><div id="loc"></div></div>
-   <div id="help"><b>← →</b> 이동 · <b>Space</b> 점프(2단) · <b>↑</b> 입장<br><b>↓+Space</b> 발판 아래로 · <b>K</b> 스킬창</div>
+   <div id="help"><b>← →</b> 이동 · <b>Space</b> 점프(2단) · <b>↑</b> 입장 · 기억 읽기<br><b>↓+Space</b> 발판 아래로 · <b>K</b> 스킬창</div>
    <div id="bar">
     <div class="grp" id="g1"></div><div class="grp" id="g2"></div><div class="grp" id="g3"></div>
    </div>
+   <div id="flash"></div><div id="acq"></div>
    <div id="msg"></div>
    <button id="skbtn">스킬창 (K)</button>
   </div>
@@ -99,9 +111,10 @@ canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelate
   </div>
  </div>
 </div>
-<script src="rig.bundle.js?v=6"></script>
+<script src="../rig.bundle.js?v=6"></script>
 <script src="game_data.js?v=1"></script>
 <script src="gamemap.js?v=1"></script>
+<script src="rooms/rooms_bundle.js"></script>
 <script src="game.js?v=1"></script>
 </body>
 </html>

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>방 틀 미리보기</title>
+<style>
+body{margin:0;background:#0d0a16;color:#e8e2f6;font:13px system-ui,"Apple SD Gothic Neo",sans-serif;padding:14px}
+h1{font-size:16px;margin:0 0 4px}
+#legend{color:#9a90b8;margin-bottom:12px;line-height:1.7}
+#legend i{display:inline-block;width:10px;height:10px;vertical-align:-1px;margin:0 3px 0 10px;border:1px solid #0006}
+#grid{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start}
+.card{background:#16101f;border:1px solid #3a3058;border-radius:6px;padding:8px}
+.card b{display:block}.card small{color:#9a90b8;display:block;margin-bottom:5px}
+canvas{display:block;image-rendering:pixelated;background:#05040a}
+.t-combat b{color:#9ad0ff}.t-hazard b{color:#ff9a7a}.t-elite b{color:#ff6a6a}.t-memory b{color:#b0a0ff}.t-shop b{color:#ffd06a}.t-rest b{color:#7affb0}.t-boss b{color:#ff5a9a}
+</style>
+</head>
+<body>
+<h1>방 틀 미리보기 (<span id="n"></span>개)</h1>
+<div id="legend">
+<i style="background:#6a66a8"></i>벽·바닥 <i style="background:#3ad0e0"></i>통과 발판 <i style="background:#e0703a"></i>금 간 발판 <i style="background:#e03a4a"></i>가시
+<i style="background:#44ff88"></i>문 <i style="background:#ffd24a;border-radius:5px"></i>지상 몹 <i style="background:#c080ff;border-radius:5px"></i>공중 몹 <i style="background:#ff3a3a;border-radius:5px"></i>정예/보스
+<i style="background:#fff"></i>소품 <i style="background:#ff70d0"></i>함정 <i style="background:#44ff8844;border:1px dashed #44ff88"></i>변주로 켜지는 부분
+</div>
+<div id="grid"></div>
+<script src="rooms_bundle.js"></script>
+<script>
+const S=4,TY={combat:"전투",hazard:"함정",elite:"정예",memory:"기억",shop:"상점",rest:"휴식",boss:"보스"};
+const L={"#":"#6a66a8","~":"#e0703a","-":"#3ad0e0","^":"#e03a4a"};
+const P={chest:"상",memory:"기",merchant:"행",ware:"물",campfire:"불",fountain:"샘",portal:"문"};
+const HZ={pendulum:"진자",saw_wall:"톱",saw_floor:"톱",rocks:"낙석"};
+document.getElementById("n").textContent=ROOM_TEMPLATES.length;
+for(const t of ROOM_TEMPLATES){
+  const d=document.createElement("div");d.className="card t-"+t.type;
+  d.innerHTML="<b>"+t.id+" · "+t.name+"</b><small>"+TY[t.type]+" · "+t.size.join("×")+"화면 · "+t.cols+"×"+t.rows+"칸 · "+t.tags.join(", ")+(t.mirror?"":" · 반전 불가")+"</small>";
+  const c=document.createElement("canvas");c.width=t.cols*S;c.height=t.rows*S;const x=c.getContext("2d");
+  for(let y=0;y<t.rows;y++)for(let i=0;i<t.cols;i++){const k=t.grid[y][i];if(L[k]){x.fillStyle=L[k];x.fillRect(i*S,y*S,S,k==="-"?2:S)}}
+  x.fillStyle="#1a1530";
+  x.strokeStyle="#44ff88";x.setLineDash([2,2]);
+  for(const g in t.opt)for(const o of t.opt[g]){x.fillStyle="#44ff8844";x.fillRect(o[1]*S,o[2]*S,(o[3]-o[1]+1)*S,(o[4]-o[2]+1)*S);x.strokeRect(o[1]*S+.5,o[2]*S+.5,(o[3]-o[1]+1)*S-1,(o[4]-o[2]+1)*S-1)}
+  x.setLineDash([]);
+  for(const dr of t.doors){x.fillStyle="#44ff88";const y=dr.y??t.rf-5,h=dr.h??5;
+    if(dr.side==="L")x.fillRect(0,y*S,2*S,h*S);else if(dr.side==="R")x.fillRect((t.cols-2)*S,y*S,2*S,h*S);
+    else if(dr.side==="U")x.fillRect(dr.x*S,0,dr.w*S,2*S);else x.fillRect(dr.x*S,t.rf*S,dr.w*S,(t.rows-t.rf)*S)}
+  for(const s of t.spawns){x.fillStyle=s.k==="g"?"#ffd24a":s.k==="a"?"#c080ff":"#ff3a3a";const r=s.k==="e"||s.k==="b"?5:3;x.beginPath();x.arc(s.x*S+S/2,(s.k==="a"?s.y:s.y-1)*S+S/2-(s.k==="a"?0:2),r,0,7);x.fill()}
+  x.font="bold 10px sans-serif";x.textAlign="center";
+  for(const p of t.props){const px=p.x*S+S/2,py=p.y*S-9;x.fillStyle="#fff";x.fillRect(px-6,py-6,12,12);x.fillStyle="#000";x.fillText(P[p.k]||"?",px,py+4)}
+  for(const h of t.hazards){x.fillStyle="#ff70d0";x.globalAlpha=h.opt?.6:1;
+    if(h.k==="pendulum"){x.fillRect(h.x*S-1,h.y*S,2,h.len*S);x.beginPath();x.arc(h.x*S,(h.y+h.len)*S,6,0,7);x.fill()}
+    else if(h.k==="saw_wall"){const sx=h.side==="L"?2*S:(t.cols-2)*S;x.fillRect(sx-1,h.y0*S,2,(h.y1-h.y0)*S);x.beginPath();x.arc(sx,(h.y0+h.y1)/2*S,6,0,7);x.fill()}
+    else if(h.k==="saw_floor"){x.fillRect(h.x0*S,h.y*S+S-2,(h.x1-h.x0)*S,2);x.beginPath();x.arc((h.x0+h.x1)/2*S,h.y*S+S-4,6,0,7);x.fill()}
+    else if(h.k==="rocks"){for(const rx of h.x){x.fillRect(rx*S-2,2*S,4,6)}}
+    x.globalAlpha=1}
+  d.appendChild(c);document.getElementById("grid").appendChild(d)}
+</script>
+</body>
+</html>

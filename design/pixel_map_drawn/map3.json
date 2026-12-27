@@ -1,0 +1,108 @@
+{
+ "id": "room3",
+ "name": "프롤로그",
+ "worldWidth": 1672,
+ "viewWidth": 836,
+ "viewHeight": 470,
+ "layers": [
+  {
+   "id": "wall",
+   "name": "배경1: 먹구름",
+   "parallax": 0.08,
+   "tile": "r3_sky",
+   "y": 0
+  },
+  {
+   "id": "far",
+   "name": "배경2: 먼 언덕·고목",
+   "parallax": 0.3,
+   "tile": "r3_far",
+   "y": 0
+  },
+  {
+   "id": "mid",
+   "name": "배경3: 말뚝·큰 고목",
+   "parallax": 1,
+   "items": [
+    {
+     "s": "r3_tree",
+     "x": 0,
+     "y": 108
+    },
+    {
+     "s": "r3_cross",
+     "x": 176,
+     "y": 222
+    },
+    {
+     "s": "r3_cross",
+     "x": 452,
+     "y": 240
+    },
+    {
+     "s": "r3_cross",
+     "x": 736,
+     "y": 272
+    },
+    {
+     "s": "r3_cross",
+     "x": 1010,
+     "y": 220
+    },
+    {
+     "s": "r3_tree",
+     "x": 1300,
+     "y": 123,
+     "flip": 1
+    },
+    {
+     "s": "r3_cross",
+     "x": 1540,
+     "y": 250
+    }
+   ]
+  },
+  {
+   "id": "struct",
+   "name": "시체 언덕",
+   "parallax": 1,
+   "items": [
+    {
+     "s": "r3_hill_back",
+     "x": 0,
+     "y": 180
+    },
+    {
+     "s": "r3_hill_back",
+     "x": 836,
+     "y": 180,
+     "flip": 1
+    },
+    {
+     "s": "r3_rock",
+     "x": 455,
+     "y": 232
+    },
+    {
+     "s": "r3_hill_front",
+     "x": 0,
+     "y": 180
+    },
+    {
+     "s": "r3_hill_front",
+     "x": 836,
+     "y": 180,
+     "flip": 1
+    }
+   ]
+  },
+  {
+   "id": "floor",
+   "name": "진흙 바닥·웅덩이",
+   "parallax": 1,
+   "tile": "r3_ground",
+   "y": 388,
+   "items": []
+  }
+ ]
+}

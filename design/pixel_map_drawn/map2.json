@@ -1,0 +1,193 @@
+{
+ "id": "room2",
+ "name": "2. 시체 구덩이 납골당",
+ "worldWidth": 2200,
+ "viewWidth": 836,
+ "viewHeight": 470,
+ "layers": [
+  {
+   "id": "wall",
+   "name": "배경1: 해골 벽",
+   "parallax": 0.12,
+   "tile": "r2_wall",
+   "y": 0
+  },
+  {
+   "id": "far",
+   "name": "배경2: 원형 창·원경 시체산",
+   "parallax": 0.3,
+   "items": [
+    {
+     "s": "r2_window",
+     "x": 268,
+     "y": 6
+    },
+    {
+     "s": "r2_window",
+     "x": 820,
+     "y": 26,
+     "flip": 1
+    },
+    {
+     "s": "r2_farpile",
+     "x": 0,
+     "y": 170
+    },
+    {
+     "s": "r2_farpile",
+     "x": 640,
+     "y": 170
+    },
+    {
+     "s": "r2_farpile",
+     "x": 1280,
+     "y": 170
+    }
+   ]
+  },
+  {
+   "id": "mid",
+   "name": "배경3: 매달린 철창·시신",
+   "parallax": 0.6,
+   "items": [
+    {
+     "s": "r2_hanged_a",
+     "x": 150,
+     "y": 0
+    },
+    {
+     "s": "r2_cage_a",
+     "x": 225,
+     "y": 0
+    },
+    {
+     "s": "r2_hanged_b",
+     "x": 590,
+     "y": 0
+    },
+    {
+     "s": "r2_cage_b",
+     "x": 668,
+     "y": 0
+    },
+    {
+     "s": "r2_hanged_a",
+     "x": 880,
+     "y": 0
+    },
+    {
+     "s": "r2_cage_a",
+     "x": 1010,
+     "y": 0
+    },
+    {
+     "s": "r2_hanged_b",
+     "x": 1180,
+     "y": 0
+    },
+    {
+     "s": "r2_cage_b",
+     "x": 1340,
+     "y": 0
+    }
+   ]
+  },
+  {
+   "id": "struct",
+   "name": "구조물·시체 더미",
+   "parallax": 1,
+   "items": [
+    {
+     "s": "r2_pile_b",
+     "x": 150,
+     "y": 290
+    },
+    {
+     "s": "r2_mountain",
+     "x": 250,
+     "y": 166
+    },
+    {
+     "s": "r2_sarcophagus",
+     "x": 668,
+     "y": 262
+    },
+    {
+     "s": "r2_candles",
+     "x": 630,
+     "y": 318
+    },
+    {
+     "s": "r2_pile_a",
+     "x": -40,
+     "y": 265
+    },
+    {
+     "s": "r2_stakes",
+     "x": 760,
+     "y": 224
+    },
+    {
+     "s": "r2_pile_a",
+     "x": 790,
+     "y": 264,
+     "flip": 1
+    },
+    {
+     "s": "r2_mountain",
+     "x": 990,
+     "y": 166,
+     "flip": 1
+    },
+    {
+     "s": "r2_candles",
+     "x": 1420,
+     "y": 318
+    },
+    {
+     "s": "r2_pile_b",
+     "x": 1400,
+     "y": 290,
+     "flip": 1
+    },
+    {
+     "s": "r2_stakes",
+     "x": 1660,
+     "y": 224,
+     "flip": 1
+    },
+    {
+     "s": "r2_mountain",
+     "x": 1700,
+     "y": 166
+    },
+    {
+     "s": "r2_sarcophagus",
+     "x": 2050,
+     "y": 262,
+     "flip": 1
+    },
+    {
+     "s": "r2_pile_a",
+     "x": 1960,
+     "y": 265
+    }
+   ]
+  },
+  {
+   "id": "floor",
+   "name": "바닥",
+   "parallax": 1,
+   "tile": "r2_floor",
+   "y": 349,
+   "items": []
+  },
+  {
+   "id": "front",
+   "name": "전경: 시체 더미",
+   "parallax": 1.25,
+   "tile": "r2_front",
+   "y": 378
+  }
+ ]
+}

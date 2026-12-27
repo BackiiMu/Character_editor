@@ -1,0 +1,262 @@
+{
+ "id": "room1",
+ "name": "1. 폐허 성당",
+ "worldWidth": 2200,
+ "viewWidth": 836,
+ "viewHeight": 470,
+ "layers": [
+  {
+   "id": "wall",
+   "name": "배경1: 벽돌벽",
+   "parallax": 0.12,
+   "tile": "bg_wall",
+   "y": 0
+  },
+  {
+   "id": "far",
+   "name": "배경2: 아치·원경 제단",
+   "parallax": 0.3,
+   "tile": "bg_arches",
+   "y": 0,
+   "items": [
+    {
+     "s": "far_altar",
+     "x": 300,
+     "y": 0
+    },
+    {
+     "s": "far_altar",
+     "x": 800,
+     "y": 0,
+     "flip": 1
+    }
+   ]
+  },
+  {
+   "id": "mid",
+   "name": "배경3: 중경 기둥",
+   "parallax": 0.6,
+   "items": [
+    {
+     "s": "pillar_broken",
+     "x": 312,
+     "y": 194
+    },
+    {
+     "s": "stump",
+     "x": 390,
+     "y": 256
+    },
+    {
+     "s": "pillar_far",
+     "x": 574,
+     "y": 100
+    },
+    {
+     "s": "pillar_tall",
+     "x": 604,
+     "y": 10
+    },
+    {
+     "s": "column",
+     "x": 246,
+     "y": 50
+    },
+    {
+     "s": "pillar_far",
+     "x": 850,
+     "y": 100
+    },
+    {
+     "s": "column",
+     "x": 990,
+     "y": 50,
+     "flip": 1
+    },
+    {
+     "s": "pillar_broken",
+     "x": 1130,
+     "y": 194,
+     "flip": 1
+    },
+    {
+     "s": "pillar_tall",
+     "x": 1300,
+     "y": 10
+    }
+   ]
+  },
+  {
+   "id": "struct",
+   "name": "구조물",
+   "parallax": 1,
+   "items": [
+    {
+     "s": "shrine",
+     "x": 4,
+     "y": 104
+    },
+    {
+     "s": "banner",
+     "x": 104,
+     "y": -4
+    },
+    {
+     "s": "gate",
+     "x": 666,
+     "y": 12
+    },
+    {
+     "s": "column",
+     "x": 990,
+     "y": 52
+    },
+    {
+     "s": "banner",
+     "x": 1080,
+     "y": -4,
+     "flip": 1
+    },
+    {
+     "s": "shrine",
+     "x": 1200,
+     "y": 104,
+     "flip": 1
+    },
+    {
+     "s": "column",
+     "x": 1420,
+     "y": 52
+    },
+    {
+     "s": "gate",
+     "x": 1545,
+     "y": 12,
+     "flip": 1
+    },
+    {
+     "s": "banner",
+     "x": 1780,
+     "y": -4
+    },
+    {
+     "s": "shrine",
+     "x": 1960,
+     "y": 104
+    },
+    {
+     "s": "altar_ruin",
+     "x": 494,
+     "y": 218
+    },
+    {
+     "s": "rock0",
+     "x": 505,
+     "y": 226,
+     "bob": 1
+    },
+    {
+     "s": "rock1",
+     "x": 470,
+     "y": 252,
+     "bob": 1
+    },
+    {
+     "s": "rock2",
+     "x": 452,
+     "y": 276,
+     "bob": 1
+    },
+    {
+     "s": "rock3",
+     "x": 712,
+     "y": 250,
+     "bob": 1
+    },
+    {
+     "s": "mound_left",
+     "x": 0,
+     "y": 250
+    },
+    {
+     "s": "mound_right",
+     "x": 452,
+     "y": 280
+    },
+    {
+     "s": "mound_left",
+     "x": 830,
+     "y": 250,
+     "flip": 1
+    },
+    {
+     "s": "mound_right",
+     "x": 1190,
+     "y": 280,
+     "flip": 1
+    },
+    {
+     "s": "mound_left",
+     "x": 1630,
+     "y": 250
+    },
+    {
+     "s": "mound_right",
+     "x": 1900,
+     "y": 280
+    }
+   ]
+  },
+  {
+   "id": "floor",
+   "name": "바닥",
+   "parallax": 1,
+   "tile": "floor",
+   "y": 349,
+   "items": [
+    {
+     "s": "drip",
+     "x": 96,
+     "y": 354
+    },
+    {
+     "s": "drip",
+     "x": 228,
+     "y": 354
+    },
+    {
+     "s": "drip",
+     "x": 560,
+     "y": 354
+    },
+    {
+     "s": "drip",
+     "x": 900,
+     "y": 354
+    },
+    {
+     "s": "drip",
+     "x": 1180,
+     "y": 354
+    },
+    {
+     "s": "drip",
+     "x": 1510,
+     "y": 354
+    },
+    {
+     "s": "drip",
+     "x": 1870,
+     "y": 354
+    }
+   ]
+  },
+  {
+   "id": "front",
+   "name": "전경: 시체 더미",
+   "parallax": 1.25,
+   "tile": "front",
+   "y": 374
+  }
+ ]
+}

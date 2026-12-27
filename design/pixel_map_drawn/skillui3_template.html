@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>기술 보관함</title>
+<style>
+  body { margin: 0; background: #07060a; color: #cfc6c4; font: 13px/1.6 -apple-system, sans-serif; }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 10px; }
+  canvas { display: block; width: 100%; aspect-ratio: 16 / 9; image-rendering: pixelated; }
+  button { background: #1c1820; color: #e3d9d4; border: 1px solid #4a4048; border-radius: 4px; padding: 3px 12px; cursor: pointer; }
+  button.on { background: #561a2a; border-color: #b0506a; }
+  .help { color: #8a7f86; margin-left: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div style="margin-bottom:8px">
+    <button id="mobs">적 있음 (테스트)</button>
+    <span class="help">K 열기/닫기 · 방향키 이동 · Tab 탭 전환 · Enter 등록 · 단축키로 바로 놓기 · Delete 비우기 · 마우스 클릭/끌기</span>
+  </div>
+  <canvas id="c" width="1920" height="1080"></canvas>
+</div>
+<script>
+"use strict";
+const SHEETS = __SHEETS__;
+const ART = __ART__, IMG = {};
+const FONT = '"Nanum Myeongjo", "AppleMyungjo", serif';
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const make = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
+let seed = 5;
+const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+
+__HEAD__
+// 그림은 640×360 도트로 그리고 3배로 확대한다. 글자만 확대된 화면에 또렷하게 쓴다.
+const art = make(640, 360), a = art.getContext("2d");
+const rect = (g, x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+const blit = (g, name, x, y) => g.drawImage(IMG[name], Math.round(x), Math.round(y));
+const icon = (g, id, cx, cy, size) => g.drawImage(IMG["ic_" + id + size], Math.round(cx - size / 2), Math.round(cy - size / 2));
+let hits = [], texts = [];
+const say = (text, x, y, size, col, align = "center") => texts.push({ text, x, y, size, col, align });
+const hit = (x, y, w, h, data) => hits.push({ x, y, w, h, ...data });
+const inside = (h, [x, y]) => x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h;
+const BONE = "#ded6cc", ASH = "#8f8794", FAINT = "#5c5563", BLOOD = "#a8303c";
+
+const rainDrops = Array.from({ length: 130 }, () => ({ x: rnd() * 660, y: rnd() * 360, v: 230 + rnd() * 160, l: 5 + rnd() * 8 }));
+function rain(g, al) {
+  for (const d of rainDrops) rect(g, Math.round((d.x - time * d.v * .06 + 6600) % 660 - 10), Math.round((d.y + time * d.v) % 380 - 14), 1, Math.round(d.l), `rgba(180,180,212,${al})`);
+}
+function drawWorld(g) {
+  blit(g, "scene", 0, 0);
+  const idle = SHEETS.idle;
+  if (idle && idle.complete) g.drawImage(idle, (Math.floor(time * 8) % (idle.width / 128)) * 128, 0, 128, 96, 160 - 64, 232 - 80, 128, 96);
+  if (state.mobs) for (const x of [420, 490]) { rect(g, x, 212, 16, 20, "#4a1620"); rect(g, x + 3, 217, 3, 3, "#ffb070"); rect(g, x + 10, 217, 3, 3, "#ffb070"); }
+}
+// 칸: 검은 홈 + 귀퉁이가 깨진 가는 테두리
+function socket(g, x, y, s, id, size, { selected = false, blink = false } = {}) {
+  rect(g, x + 1, y, s - 2, s, "#07050a"); rect(g, x, y + 1, s, s - 2, "#07050a");
+  rect(g, x + 2, y + 2, s - 4, s - 4, "rgba(34,29,42,.92)");
+  rect(g, x + 2, y + 2, s - 4, 1, "#050408"); rect(g, x + 2, y + 2, 1, s - 4, "#050408");
+  const edge = selected ? BONE : "#4b4453";
+  rect(g, x + 3, y + 1, s - 6, 1, edge); rect(g, x + 3, y + s - 2, s - 6, 1, edge); rect(g, x + 1, y + 3, 1, s - 6, edge); rect(g, x + s - 2, y + 3, 1, s - 6, edge);
+  rect(g, x + 2, y + 2, 1, 1, edge); rect(g, x + s - 3, y + 2, 1, 1, edge); rect(g, x + 2, y + s - 3, 1, 1, edge); rect(g, x + s - 3, y + s - 3, 1, 1, edge);
+  if (id) icon(g, id, x + s / 2, y + s / 2, size);
+  if (selected) {   // 칸 아래로 흐르는 피
+    const t = (time * .6) % 1;
+    for (const [dx, len] of [[.24, 7], [.55, 12], [.8, 5]]) { const px = x + Math.round(s * dx), l = Math.round(len * (.7 + .3 * Math.sin(time * 2 + dx * 9))); rect(g, px, y + s - 2, 2, l, "#6e1622"); rect(g, px, y + s - 2 + l - 1, 2, 2, BLOOD); }
+    rect(g, x + Math.round(s * .55), y + s + 12 + Math.round(t * t * 14), 2, 2, `rgba(168,48,60,${1 - t})`);
+    rect(g, x + 3, y - 2, s - 6, 1, BLOOD);
+  }
+  if (blink && Math.sin(time * 10) > 0) { rect(g, x, y, s, 1, BONE); rect(g, x, y + s - 1, s, 1, BONE); rect(g, x, y, 1, s, BONE); rect(g, x + s - 1, y, 1, s, BONE); }
+}
+
+// 단축키 바: 닫았을 때와 열었을 때 완전히 같다
+function drawBar(g) {
+  KEYS.forEach((key, i) => {
+    const x = 150 + i * 30, id = slots[i], passive = state.open && tab().id === "passive";
+    socket(g, x, 318, 26, id, 22, { blink: state.open && state.registering && tab().id === "skill" });
+    say(key, x + 13, 352, 7.5, id ? BONE : FAINT);
+    if (!passive) hit(x, 318, 26, 26, { kind: "slot", i, id });
+  });
+  rect(g, 453, 318, 1, 26, "#4b4453");
+  socket(g, 461, 314, 32, basic, 22, { blink: state.open && state.registering && tab().id === "basic" });
+  say("X", 477, 353, 8.5, "#e8a8a8");
+  hit(461, 314, 32, 32, { kind: "basic" });
+}
+
+const gridPos = (i) => [40 + (i % 4) * 56, 98 + Math.floor(i / 4) * 62];
+
+function drawWindow(g) {
+  // 맵은 그대로 두고 살짝 어둡게. 왼쪽만 글이 읽히도록 더 누른다
+  rect(g, 0, 0, 640, 360, "rgba(8,6,12,.5)");
+  for (let x = 0; x < 340; x += 4) rect(g, x, 0, 4, 360, `rgba(8,6,12,${.62 * Math.min(1, (340 - x) / 120)})`);
+  for (let y = 280; y < 360; y += 4) rect(g, 0, y, 640, 4, `rgba(8,6,12,${Math.min(.6, (y - 280) / 40)})`);
+
+  say("기술", 40, 32, 21, BONE, "left");
+  const tx = [40, 98, 176], tw = [40, 58, 58];
+  TABS.forEach((t, i) => {
+    const on = i === state.tab;
+    say(t.label, tx[i], 62, 10, on ? BONE : FAINT, "left");
+    if (on) { rect(g, tx[i], 71, tw[i] - (i ? 6 : 8), 2, BLOOD); rect(g, tx[i] + 6, 73, 2, 4, "#6e1622"); }
+    hit(tx[i] - 4, 52, tw[i], 22, { kind: "tab", i });
+  });
+  blit(g, "thorn", 32, 75);
+
+  const items = tab().items;
+  for (let i = 0; i < 12; i++) {
+    const [x, y] = gridPos(i), id = items[i] || "";
+    socket(g, x, y, 46, id, 36, { selected: i === state.cursor });
+    hit(x, y, 46, 46, { kind: "item", i, id });
+    if (id && (id === basic || slots.includes(id))) {
+      const key = id === basic ? "X" : KEYS[slots.indexOf(id)];
+      rect(g, x + 33, y - 4, 16, 13, "#07050a"); rect(g, x + 34, y - 3, 14, 11, "#6e1622"); say(key, x + 41, y + 3, 7, BONE);
+    }
+  }
+  drawDetail(g);
+}
+
+function drawDetail(g) {
+  const id = picked(), cx = 529;
+  const sway = Math.round(Math.sin(time * .9) * 1);
+  blit(g, "banner", 432, 0);
+  socket(g, cx - 34, 36, 68, "", 48);
+  if (!id) {
+    say(tab().id === "passive" ? "읽어낸 패시브가 없다" : "비어 있다", cx, 130, 10, "#c4b4b4");
+    if (tab().id === "passive") say("세 개까지 지닐 수 있다", cx, 150, 8, "#94808a");
+    return;
+  }
+  const d = DATA[id];
+  icon(g, id, cx + sway, 70, 48);
+  say(d.name, cx, 123, 13, "#f0e6da");
+  say((tab().id === "skill" ? "스킬 공격" : "기본 공격") + (d.cool ? `  ·  ${d.cool}초` : ""), cx, 140, 8, "#c89098");
+  blit(g, "thorn_s", cx - 65, 147);
+  const words = d.desc.split(" "), rows = [""];
+  for (const w of words) { if ((rows.at(-1) + " " + w).trim().length > 15) rows.push(w); else rows[rows.length - 1] = (rows.at(-1) + " " + w).trim(); }
+  rows.slice(0, 3).forEach((r, i) => say(r, cx, 176 + i * 14, 9, BONE));
+  const equipped = tab().id === "basic" && basic === id;
+  const label = state.registering ? "놓을 키를 누르세요" : equipped ? "X에 장착 중" : tab().id === "basic" ? "⏎  X에 장착" : "⏎  단축키에 등록";
+  say(label, cx, 236, 8.5, state.registering && Math.sin(time * 8) > 0 ? "#fff" : "#c4b4b4");
+  hit(cx - 60, 228, 120, 17, { kind: "register" });
+}
+
+function drawGame(g) {
+  say(state.mobs ? "" : "K  기술", 610, 18, 9, ASH);
+}
+
+__LOGIC__
+function draw() {
+  hits = []; texts = [];
+  a.imageSmoothingEnabled = false;
+  drawWorld(a);
+  rain(a, .2);
+  if (state.open) drawWindow(a); else drawGame(a);
+  drawBar(a);
+  const d = state.drag;
+  if (d && Math.hypot(state.mouse[0] - d.start[0], state.mouse[1] - d.start[1]) > 4) icon(a, d.id, state.mouse[0], state.mouse[1], 36);
+  out.imageSmoothingEnabled = false;
+  out.drawImage(art, 0, 0, 1920, 1080);
+  out.textBaseline = "middle";
+  for (const t of texts) {
+    out.font = `700 ${t.size * 3}px ${FONT}`; out.textAlign = t.align;
+    out.fillStyle = "#07050a"; out.fillText(t.text, t.x * 3 + 3, t.y * 3 + 3);
+    out.fillStyle = t.col; out.fillText(t.text, t.x * 3, t.y * 3);
+  }
+}
+let last = 0;
+function loop(now) {
+  const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
+  last = now; time += dt;
+  draw();
+  requestAnimationFrame(loop);
+}
+const load = (src, set) => new Promise((done) => { const i = new Image(); i.onload = i.onerror = () => done(); i.src = src; set(i); });
+Promise.all([
+  ...Object.entries(SHEETS).map(([k, src]) => load(src, (i) => (SHEETS[k] = i))),
+  ...Object.entries(ART).map(([k, src]) => load(src, (i) => (IMG[k] = i))),
+]).then(() => {
+  const q = new URLSearchParams(location.search);
+  if (q.has("tab")) setTab(Number(q.get("tab")));
+  if (q.has("item")) select(Number(q.get("item")));
+  if (q.has("closed")) state.open = false;
+  if (q.has("still")) { time = Number(q.get("t") || 0); return draw(); }
+  requestAnimationFrame(loop);
+});
+</script>
+</body>
+</html>

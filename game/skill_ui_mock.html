@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>스킬창 시안 — 기술 보관함</title>
+<style>
+  body { margin: 0; background: #07060a; color: #cfc6c4; font: 13px/1.6 -apple-system, sans-serif; }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 10px; }
+  canvas { display: block; width: 100%; aspect-ratio: 16 / 9; }
+  button { background: #1c1820; color: #e3d9d4; border: 1px solid #4a4048; border-radius: 4px; padding: 3px 12px; cursor: pointer; }
+  button.on { background: #561a2a; border-color: #b0506a; }
+  .help { color: #8a7f86; margin-left: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div style="margin-bottom:8px">
+    <button id="mobs">적 있음 (테스트)</button>
+    <span class="help">K 열기/닫기 · 방향키 이동 · Tab 탭 전환 · Enter 등록 · 단축키로 바로 놓기 · Delete 비우기 · 마우스 클릭/끌기</span>
+  </div>
+  <canvas id="c" width="1440" height="810"></canvas>
+</div>
+<script>
+"use strict";
+const SHEETS = {"idle": "data:image/png;base64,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"};
+const S = 3; // 게임 480×270 → 화면 1440×810
+const FONT = '"Nanum Myeongjo", "AppleMyungjo", serif';
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const make = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
+let seed = 5;
+const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+
+// ───────────────────────── 기술 ─────────────────────────
+const BASIC = ["great", "short", "bow", "hammer", "axe", "spear", "sword", "punch"];
+const SKILL = ["glaive", "rise"];
+const PASSIVE = []; // 다음에 추가
+const DATA = {
+  great: { name: "대검", desc: "횡베기, 올려치기, 내려찍기" },
+  short: { name: "숏소드", desc: "빠른 찌르기와 교차 베기, 회전 베기" },
+  bow: { name: "활", desc: "당겨 쏘기, 속사, 모아 쏘기" },
+  hammer: { name: "망치", desc: "후려치고 올려친 뒤 뛰어올라 찍는다" },
+  axe: { name: "도끼", desc: "찍고 휘감아 올린 뒤 뛰어 찍는다" },
+  spear: { name: "창", desc: "깊은 찌르기, 연속 찌르기, 돌려 치기" },
+  sword: { name: "기본검", desc: "내려베고, 올려베고, 찌른다" },
+  punch: { name: "주먹", desc: "맨손 연타" },
+  glaive: { name: "양날창 회전", desc: "돌리며 앞뒤를 두 번 벤다", cool: 3 },
+  rise: { name: "비상 돌진", desc: "대각선 위로 날아오른다", cool: 2 },
+};
+const TABS = [
+  { id: "passive", label: "패시브", items: PASSIVE, x: 94, w: 94 },
+  { id: "basic", label: "기본 공격", items: BASIC, x: 194, w: 92 },
+  { id: "skill", label: "스킬 공격", items: SKILL, x: 292, w: 98 },
+];
+const KEYS = ["Q", "W", "E", "R", "A", "S", "D", "F", "Z", "C"];
+const slots = ["glaive", "rise", "", "", "", "", "", "", "", ""];
+let basic = "great";
+
+const state = { open: true, mobs: false, tab: 2, cursor: 0, registering: false, drag: null, mouse: [0, 0] };
+let time = 0;
+const tab = () => TABS[state.tab];
+const picked = () => tab().items[state.cursor] || "";
+
+// ───────────────────────── 아이콘 (32×32 도트) ─────────────────────────
+function icon(id) {
+  const c = make(32, 32), g = c.getContext("2d");
+  const px = new Map();
+  const set = (x, y, col) => { if (x >= 0 && y >= 0 && x < 32 && y < 32) px.set((y | 0) * 32 + (x | 0), col); };
+  const line = (ax, ay, bx, by, r0, r1, col, shade) => {
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
+      const vx = bx - ax, vy = by - ay, t = clamp(((x + 0.5 - ax) * vx + (y + 0.5 - ay) * vy) / (vx * vx + vy * vy), 0, 1);
+      const dx = x + 0.5 - ax - vx * t, dy = y + 0.5 - ay - vy * t, r = r0 + (r1 - r0) * t;
+      if (dx * dx + dy * dy <= r * r) set(x, y, shade && dx * -vy + dy * vx > 0 ? shade : col);
+    }
+  };
+  const arc = (cx, cy, r, a0, a1, w, col) => { for (let a = a0; a <= a1; a += 0.04) line(cx + Math.cos(a) * r, cy + Math.sin(a) * r, cx + Math.cos(a) * r + 0.01, cy + Math.sin(a) * r, w, w, col); };
+  const STEEL = "#d9d6dc", STEEL2 = "#8d8894", WOOD = "#8a6244", WOOD2 = "#5c3f2e", GOLD = "#c8a468", RED = "#a3303f", VIOLET = "#a86be0", VIOLET2 = "#5d3590";
+  if (id === "great") { line(11, 21, 27, 5, 3.6, 2.4, STEEL, STEEL2); line(27, 5, 30, 2, 2.4, 0.4, STEEL, STEEL2); line(7, 17, 15, 25, 1.5, 1.5, GOLD); line(10, 22, 5, 27, 1.4, 1.4, WOOD2); line(4, 28, 4.1, 28, 2, 2, GOLD); }
+  if (id === "short") { line(13, 19, 24, 8, 2.4, 1.8, STEEL, STEEL2); line(24, 8, 27, 5, 1.8, 0.3, STEEL, STEEL2); line(10, 16, 16, 22, 1.3, 1.3, GOLD); line(12, 20, 7, 25, 1.4, 1.4, WOOD2); line(6, 26, 6.1, 26, 1.7, 1.7, GOLD); }
+  if (id === "sword") { line(12, 20, 27, 5, 1.8, 1.4, STEEL, STEEL2); line(27, 5, 30, 2, 1.4, 0.3, STEEL, STEEL2); line(7, 17, 15, 25, 1.1, 1.1, STEEL2); line(11, 21, 4, 28, 1.2, 1.2, WOOD2); line(3.5, 28.5, 3.6, 28.5, 1.8, 1.8, STEEL2); }
+  if (id === "bow") { arc(6, 6, 20, -0.18, 1.75, 1.6, WOOD); line(25.5, 3.5, 3.5, 25.5, 0.5, 0.5, STEEL2); line(7, 7, 25, 25, 0.8, 0.8, STEEL); line(22, 25, 28, 28, 1.6, 0.3, STEEL); line(25, 22, 28, 28, 1.6, 0.3, STEEL); line(7, 7, 4, 9, 1, 0.6, RED); line(7, 7, 9, 4, 1, 0.6, RED); }
+  if (id === "hammer") { line(5, 28, 20, 13, 1.5, 1.5, WOOD, WOOD2); line(15, 5, 27, 17, 5.2, 5.2, STEEL2); line(16, 4, 28, 16, 2, 2, STEEL); line(19, 14, 18, 13, 2.2, 2.2, GOLD); }
+  if (id === "axe") { line(6, 28, 23, 7, 1.5, 1.4, WOOD, WOOD2); for (let i = 0; i <= 10; i++) { const a = -2.5 + i * 0.22; line(20, 10, 20 + Math.cos(a) * 11.5, 10 + Math.sin(a) * 11.5, 2.2, 2.4, i > 7 ? STEEL2 : "#aaa4b0"); } arc(20, 10, 12, -2.55, -0.25, 1, STEEL); line(20, 10, 25, 13, 2, 0.5, STEEL2); }
+  if (id === "spear") { line(3, 29, 22, 10, 1.1, 1.1, WOOD, WOOD2); line(21, 11, 25, 7, 3.4, 2.2, STEEL, STEEL2); line(25, 7, 30, 2, 2.2, 0.2, STEEL, STEEL2); line(20, 12, 15, 11, 1.3, 0.4, RED); line(20, 12, 21, 17, 1.3, 0.4, RED); }
+  if (id === "punch") {
+    line(16, 24, 16, 29, 5.5, 5, "#8a6459"); line(12, 25, 20, 25, 1.3, 1.3, RED); // 손목과 감은 끈
+    line(11, 16, 21, 16, 6.5, 6.5, "#c9a294", "#a57d70"); // 주먹 덩어리
+    for (let i = 0; i < 4; i++) { const x = 8 + i * 5.2; line(x, 8, x, 15, 2.3, 2.3, i % 2 ? "#d8b4a4" : "#c9a294"); line(x + 2.6, 8, x + 2.6, 15, 0.4, 0.4, "#6e4a44"); }
+    line(9, 19, 19, 18, 2.7, 2.3, "#dcb9a9", "#a57d70"); line(9, 22, 19, 21, 0.4, 0.4, "#6e4a44"); // 감아쥔 엄지
+  }
+  if (id === "glaive") { arc(16, 16, 12, -0.4, 1.9, 1.3, VIOLET2); arc(16, 16, 12, 2.75, 5.05, 1.3, VIOLET2); arc(16, 16, 12, 0.7, 1.9, 1.4, VIOLET); arc(16, 16, 12, 3.85, 5.05, 1.4, VIOLET); line(9, 23, 23, 9, 1, 1, WOOD); line(21, 11, 29, 3, 2.8, 0.3, STEEL, STEEL2); line(11, 21, 3, 29, 2.8, 0.3, STEEL, STEEL2); line(16, 16, 16.1, 16, 2.2, 2.2, GOLD); }
+  if (id === "rise") { line(2, 24, 13, 16, 0.4, 1.4, VIOLET2); line(7, 29, 18, 20, 0.4, 1.6, VIOLET); line(14, 30, 22, 23, 0.4, 1.2, VIOLET2); line(8, 23, 23, 8, 1.1, 1.3, STEEL2); line(21, 10, 29, 2, 4, 0.2, STEEL, STEEL2); line(18, 8, 24, 14, 0.9, 0.9, GOLD); }
+  // 바깥 윤곽선
+  const out = new Map();
+  for (const k of px.keys()) {
+    const x = k % 32, y = (k / 32) | 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && ny >= 0 && nx < 32 && ny < 32 && !px.has(ny * 32 + nx)) out.set(ny * 32 + nx, "#0c080d");
+    }
+  }
+  for (const [k, col] of [...out, ...px]) { g.fillStyle = col; g.fillRect(k % 32, (k / 32) | 0, 1, 1); }
+  return c;
+}
+const ICONS = Object.fromEntries([...BASIC, ...SKILL].map((id) => [id, icon(id)]));
+
+// ───────────────────────── 배경과 틀 (480×270) ─────────────────────────
+const art = make(480, 270), a = art.getContext("2d");
+const rect = (g, x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+
+// 돌 질감 테두리를 두른 판
+function panel(g, x, y, w, h, { fill = "#17131a", stone = true, edge = "#6a6068", notch = 3 } = {}) {
+  const shape = (i) => {
+    g.beginPath();
+    const n = Math.max(1, notch - i);
+    const l = x + i, t = y + i, r = x + w - i, b = y + h - i;
+    g.moveTo(l + n, t); g.lineTo(r - n, t); g.lineTo(r - n, t + n); g.lineTo(r, t + n); g.lineTo(r, b - n); g.lineTo(r - n, b - n);
+    g.lineTo(r - n, b); g.lineTo(l + n, b); g.lineTo(l + n, b - n); g.lineTo(l, b - n); g.lineTo(l, t + n); g.lineTo(l + n, t + n); g.closePath();
+  };
+  shape(0); g.fillStyle = "#0b080d"; g.fill();
+  shape(1); g.fillStyle = edge; g.fill();
+  shape(2); g.fillStyle = stone ? "#38313a" : "#0b080d"; g.fill();
+  shape(3); g.fillStyle = fill; g.fill();
+}
+function speckle(g, x, y, w, h, count, colors) {
+  for (let i = 0; i < count; i++) rect(g, x + Math.floor(rnd() * w), y + Math.floor(rnd() * h), 1 + (rnd() < 0.2), 1, colors[Math.floor(rnd() * colors.length)]);
+}
+function cross(g, x, y, s, col) { rect(g, x, y - s, 2, s * 3, col); rect(g, x - s + 1, y - 1, s * 2, 2, col); }
+function banner(g, x, y, w, h) {
+  for (let i = 0; i < w; i++) {
+    const len = h - Math.floor(Math.abs(Math.sin(i * 1.9)) * 9) - (i % 3 === 0 ? 4 : 0);
+    const col = ["#3a101a", "#4f1622", "#661f2e", "#531825"][(i >> 1) % 4];
+    rect(g, x + i, y, 1, len, col);
+    rect(g, x + i, y, 1, 2, "#8a5a58");
+  }
+  cross(g, x + (w >> 1) - 1, y + 15, 4, "#b8a08c");
+}
+
+const background = make(480, 270);
+(function paintBackground() {
+  const g = background.getContext("2d");
+  const sky = g.createLinearGradient(0, 0, 0, 270);
+  sky.addColorStop(0, "#1b1826"); sky.addColorStop(0.55, "#2c2838"); sky.addColorStop(1, "#0f0d14");
+  rect(g, 0, 0, 480, 270, sky);
+  // 폐성당
+  const ruin = "#17141f";
+  rect(g, 418, 60, 62, 120, ruin); rect(g, 428, 34, 14, 30, ruin); rect(g, 434, 24, 2, 12, ruin); cross(g, 434, 24, 3, ruin);
+  for (let i = 0; i < 6; i++) rect(g, 420 + i * 10, 52 + (i % 2) * 5, 5, 10, ruin);
+  for (const [x, y] of [[446, 68], [462, 76], [430, 92]]) { rect(g, x, y, 6, 16, "#38344a"); rect(g, x + 1, y - 3, 4, 3, "#38344a"); }
+  // 고목
+  const branch = (x, y, ang, len, w) => {
+    if (len < 4) return;
+    const ex = x + Math.cos(ang) * len, ey = y + Math.sin(ang) * len;
+    for (let t = 0; t <= 1; t += 1 / len) rect(g, Math.round(x + (ex - x) * t), Math.round(y + (ey - y) * t), Math.ceil(w), Math.ceil(w), "#0d0b12");
+    branch(ex, ey, ang - 0.5 - rnd() * 0.4, len * 0.7, w * 0.65);
+    branch(ex, ey, ang + 0.4 + rnd() * 0.5, len * 0.65, w * 0.6);
+  };
+  branch(0, 110, -1.0, 40, 6); branch(2, 80, -0.2, 26, 3);
+  // 묘비 (뒤는 옅게, 앞은 짙게)
+  for (let layer = 0; layer < 3; layer++) {
+    const col = ["#242030", "#1a1723", "#100e16"][layer];
+    for (let i = 0; i < 26; i++) {
+      const x = Math.floor(rnd() * 480), base = 170 + layer * 38 + Math.floor(rnd() * 14), h = 8 + Math.floor(rnd() * 16) + layer * 4;
+      if (rnd() < 0.45) { rect(g, x, base - h, 3 + layer, h, col); rect(g, x - 4, base - h + 5, 11 + layer, 3, col); }
+      else { rect(g, x, base - h + 3, 10 + layer * 2, h - 3, col); rect(g, x + 2, base - h, 6 + layer * 2, 3, col); }
+    }
+    rect(g, 0, 170 + layer * 38 + 8, 480, 40, col);
+  }
+})();
+
+const frame = make(480, 270);
+(function paintFrame() {
+  const g = frame.getContext("2d");
+  panel(g, 49, 18, 383, 242, { fill: "#131016", notch: 5 });
+  speckle(g, 54, 23, 372, 232, 900, ["#1b161f", "#0f0c12", "#201a24"]);
+  speckle(g, 50, 19, 381, 3, 90, ["#4c434e", "#7d727a"]); speckle(g, 50, 256, 381, 3, 90, ["#4c434e", "#7d727a"]);
+  banner(g, 62, 30, 16, 66); banner(g, 403, 30, 16, 66);
+  banner(g, 94, 250, 12, 20); banner(g, 392, 250, 9, 18);
+  // 제목판
+  panel(g, 163, 4, 156, 25, { fill: "#241019", edge: "#8d7f82", notch: 5 });
+  cross(g, 180, 15, 4, "#b8a8a4"); cross(g, 300, 15, 4, "#b8a8a4");
+  // 촛대 받침
+  for (const [x, y, w] of [[82, 20, 30], [372, 20, 30], [32, 252, 36], [414, 252, 36]]) { panel(g, x, y, w, 9, { fill: "#2a242c", notch: 2 }); }
+})();
+
+const CANDLES = [[87, 20, 10], [96, 20, 15], [104, 20, 7], [377, 20, 15], [386, 20, 9], [38, 252, 14], [47, 252, 22], [57, 252, 11], [420, 252, 12], [430, 252, 21], [440, 252, 14]];
+function candles(g) {
+  CANDLES.forEach(([x, y, h], i) => {
+    rect(g, x, y - h, 4, h, "#d5c2a0"); rect(g, x + 3, y - h, 1, h, "#9c8668"); rect(g, x - 1, y - h, 2, 3 + (i % 3), "#e8d9bb");
+    const f = Math.floor(time * 9 + i * 1.7) % 3;
+    const glow = g.createRadialGradient(x + 2, y - h - 3, 0, x + 2, y - h - 3, 13);
+    glow.addColorStop(0, "rgba(255,170,90,0.32)"); glow.addColorStop(1, "rgba(255,170,90,0)");
+    rect(g, x - 11, y - h - 16, 26, 26, glow);
+    rect(g, x + 1, y - h - 4 - (f === 1), 2, 4 + (f === 1), "#ffb050"); rect(g, x + 1 + (f === 2), y - h - 3, 1, 2, "#fff0c0");
+  });
+}
+const drops = Array.from({ length: 150 }, () => ({ x: rnd() * 520, y: rnd() * 270, v: 180 + rnd() * 140, l: 4 + rnd() * 5 }));
+function rain(g) {
+  g.fillStyle = "rgba(170,170,205,0.22)";
+  for (const d of drops) {
+    const y = (d.y + time * d.v) % 280 - 10, x = (d.x - time * d.v * 0.18) % 520;
+    for (let i = 0; i < d.l; i++) g.fillRect(Math.round((x + 520) % 520 - 20 - i * 0.18), Math.round(y + i), 1, 1);
+  }
+}
+
+// ───────────────────────── 화면 구성 ─────────────────────────
+let hits = []; // 마우스로 누를 수 있는 곳 (480×270 좌표)
+let texts = []; // 글자는 3배 화면에 또렷하게 그린다
+const say = (text, x, y, size, col, align = "center") => texts.push({ text, x, y, size, col, align });
+const hit = (x, y, w, h, data) => hits.push({ x, y, w, h, ...data });
+const inside = (h, [x, y]) => x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h;
+
+function cell(g, x, y, s, id, { selected = false, violet = true, blink = false } = {}) {
+  panel(g, x, y, s, s, { fill: "#0e0b11", stone: false, edge: selected ? (violet ? "#d9a8ff" : "#e8c890") : "#6d626a", notch: 2 });
+  rect(g, x + 3, y + 3, s - 6, s - 6, "#14101a");
+  if (id) {
+    const tint = g.createRadialGradient(x + s / 2, y + s / 2, 1, x + s / 2, y + s / 2, s / 2);
+    tint.addColorStop(0, SKILL.includes(id) ? "rgba(130,70,190,0.55)" : "rgba(130,60,70,0.4)"); tint.addColorStop(1, "rgba(0,0,0,0)");
+    rect(g, x + 3, y + 3, s - 6, s - 6, tint);
+    const k = s >= 56 ? 48 : s >= 36 ? 32 : s >= 30 ? 26 : 22;
+    g.drawImage(ICONS[id], Math.round(x + (s - k) / 2), Math.round(y + (s - k) / 2), k, k);
+  }
+  if (selected) {
+    const c = violet ? "#e9c8ff" : "#f4dca8", p = 1 + (Math.sin(time * 6) > 0);
+    for (const [cx, cy, dx, dy] of [[x - p, y - p, 1, 1], [x + s + p - 1, y - p, -1, 1], [x - p, y + s + p - 1, 1, -1], [x + s + p - 1, y + s + p - 1, -1, -1]]) {
+      rect(g, Math.min(cx, cx + dx * 5), cy, 6, 1, c); rect(g, cx, Math.min(cy, cy + dy * 5), 1, 6, c);
+    }
+  }
+  if (blink && Math.sin(time * 10) > 0) { g.strokeStyle = "#e9c8ff"; g.lineWidth = 1; g.strokeRect(x + 1.5, y + 1.5, s - 3, s - 3); }
+}
+
+function drawWindow(g) {
+  g.drawImage(frame, 0, 0);
+  say("기술 보관함", 241, 17, 14, "#efe4da");
+  // 탭
+  TABS.forEach((t, i) => {
+    const on = i === state.tab;
+    panel(g, t.x, 32, t.w, 19, { fill: on ? "#47172e" : "#201c23", edge: on ? "#c87890" : "#6a6068", notch: 3 });
+    if (on) { cross(g, t.x + 11, 42, 3, "#e0b0b8"); cross(g, t.x + t.w - 13, 42, 3, "#e0b0b8"); }
+    say(t.label, t.x + t.w / 2, 42, 10, on ? "#fbeef0" : "#a89ea2");
+    hit(t.x, 32, t.w, 19, { kind: "tab", i });
+  });
+  // 목록
+  panel(g, 78, 56, 195, 141, { fill: "#121016" });
+  const items = tab().items;
+  for (let i = 0; i < 12; i++) {
+    const x = 91 + (i % 4) * 43.5 | 0, y = 66 + Math.floor(i / 4) * 42, id = items[i] || "";
+    cell(g, x, y, 39, id, { selected: i === state.cursor });
+    hit(x, y, 39, 39, { kind: "item", i, id });
+    if (id && (id === basic || slots.includes(id))) {
+      const key = id === basic ? "X" : KEYS[slots.indexOf(id)];
+      rect(g, x + 28, y + 28, 10, 10, "#0b080d"); say(key, x + 33, y + 33.5, 7, "#e8c890");
+    }
+  }
+  drawDetail(g);
+  drawBar(g);
+}
+
+function drawDetail(g) {
+  panel(g, 275, 56, 144, 141, { fill: "#141118" });
+  const id = picked(), cx = 347;
+  cell(g, cx - 31, 62, 62, "", {});
+  if (!id) {
+    say(tab().id === "passive" ? "아직 읽어낸 패시브가 없다" : "빈 칸", cx, 140, 9, "#8d8288");
+    if (tab().id === "passive") say("세 개까지 동시에 지닐 수 있다", cx, 156, 8, "#6f666c");
+    return;
+  }
+  const d = DATA[id];
+  g.drawImage(ICONS[id], cx - 24, 69, 48, 48);
+  rect(g, cx - 46, 126, 92, 11, "#3a1420");
+  say(d.name, cx, 132, 10, "#f4e8e0");
+  panel(g, cx - 28, 140, 56, 11, { fill: "#2a1838", edge: "#7a5a90", stone: false, notch: 2 });
+  say(tab().id === "skill" ? "스킬 공격" : "기본 공격", cx, 146, 7, "#e4d4ee");
+  const divider = (y) => { rect(g, cx - 56, y, 112, 1, "#4c434e"); rect(g, cx - 1, y - 1, 3, 3, "#8d7f82"); };
+  divider(155);
+  // 설명은 폭에 맞춰 두 줄까지
+  const words = (d.desc + (d.cool ? ` (${d.cool}초)` : "")).split(" ");
+  const rows = [""];
+  for (const w of words) { if ((rows.at(-1) + " " + w).trim().length > 17) rows.push(w); else rows[rows.length - 1] = (rows.at(-1) + " " + w).trim(); }
+  rows.slice(0, 2).forEach((r, i) => say(r, cx, 164 + i * 9 - (rows.length > 1 ? 1 : -3), 8, "#d6cbc8"));
+  divider(180);
+  const equipped = tab().id === "basic" ? basic === id : false;
+  const label = state.registering ? "놓을 키를 누르세요" : equipped ? "X에 장착 중" : tab().id === "basic" ? "⏎  X에 장착" : "⏎  단축키에 등록";
+  say(label, cx, 189, 8, state.registering && Math.sin(time * 8) > 0 ? "#e9c8ff" : "#b9aeb2");
+  hit(cx - 50, 182, 100, 13, { kind: "register" });
+}
+
+function drawBar(g) {
+  panel(g, 62, 200, 302, 56, { fill: "#171219", edge: "#6a3844", notch: 3 });
+  panel(g, 368, 200, 46, 56, { fill: "#171219", edge: "#6a3844", notch: 3 });
+  if (tab().id === "passive") {
+    for (let i = 0; i < 3; i++) {
+      const x = 144 + i * 56;
+      cell(g, x, 208, 30, "", {});
+      say(`패시브 ${i + 1}`, x + 15, 247, 8, "#8d8288");
+    }
+  } else {
+    KEYS.forEach((key, i) => {
+      const x = 70 + i * 29, id = slots[i];
+      cell(g, x, 209, 27, id, { blink: state.registering && tab().id === "skill" });
+      say(key, x + 14, 245, 9, "#d8ccc6");
+      hit(x, 209, 27, 27, { kind: "slot", i, id });
+    });
+  }
+  cell(g, 375, 206, 32, basic, { blink: state.registering && tab().id === "basic" });
+  say("X", 391, 246, 10, "#f0e2da");
+  hit(375, 206, 32, 32, { kind: "basic" });
+}
+
+// 창을 닫은 상태: 게임 화면 흉내
+function drawGame(g) {
+  rect(g, 0, 222, 480, 48, "#1a1520"); rect(g, 0, 222, 480, 1, "#4a3e52");
+  const idle = SHEETS.idle;
+  if (idle && idle.complete) g.drawImage(idle, (Math.floor(time * 8) % (idle.width / 128)) * 128, 0, 128, 96, 120 - 64, 222 - 80, 128, 96);
+  if (state.mobs) for (const x of [300, 352]) { rect(g, x, 204, 16, 18, "#7a2c3a"); rect(g, x + 3, 208, 3, 3, "#ffd0a0"); rect(g, x + 10, 208, 3, 3, "#ffd0a0"); }
+  [...KEYS, "X"].forEach((key, i) => {
+    const x = 90 + i * 27 + (i === 10 ? 8 : 0);
+    cell(g, x, 240, 24, i === 10 ? basic : slots[i], {});
+    say(key, x + 4, 242, 6, "#e8c890");
+  });
+  say(state.mobs ? "" : "K  기술 보관함", 440, 14, 8, "#b9aeb2");
+}
+
+// ───────────────────────── 조작 ─────────────────────────
+function select(i) { if (i !== state.cursor) { state.cursor = i; state.registering = false; } }
+function setTab(i) { state.tab = (i + TABS.length) % TABS.length; state.cursor = 0; state.registering = false; }
+function assign(i, id) {
+  if (!SKILL.includes(id)) return; // Q~C에는 스킬만
+  const from = slots.indexOf(id);
+  if (from >= 0) slots[from] = slots[i];
+  slots[i] = id;
+  state.registering = false;
+}
+function equip(id) { if (BASIC.includes(id)) basic = id; state.registering = false; }
+function toggle() {
+  if (!state.open && state.mobs) return; // 적이 있으면 열리지 않는다. 안내 창도 띄우지 않는다.
+  state.open = !state.open; state.registering = false; state.drag = null;
+}
+function confirm() {
+  const id = picked();
+  if (!id) return;
+  if (tab().id === "basic") equip(id);
+  else if (tab().id === "skill") state.registering = !state.registering;
+}
+
+addEventListener("keydown", (e) => {
+  if (e.code === "KeyK") return toggle();
+  if (!state.open) return;
+  if (["Tab", "Enter", "Space"].includes(e.code) || e.code.startsWith("Arrow")) e.preventDefault();
+  if (e.code === "Escape") { if (state.registering) state.registering = false; else toggle(); return; }
+  if (e.code === "Tab") return setTab(state.tab + (e.shiftKey ? -1 : 1));
+  if (e.code === "Enter") return confirm();
+  const move = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -4, ArrowDown: 4 }[e.code];
+  if (move) return select(clamp(state.cursor + move, 0, 11));
+  const slot = KEYS.indexOf(e.code.replace("Key", ""));
+  if (slot >= 0 && tab().id === "skill" && picked()) return assign(slot, picked());
+  if (e.code === "KeyX" && tab().id === "basic" && picked()) return equip(picked());
+  if ((e.code === "Delete" || e.code === "Backspace") && tab().id === "skill") { const at = slots.indexOf(picked()); if (at >= 0) slots[at] = ""; }
+});
+
+const canvas = document.getElementById("c"), out = canvas.getContext("2d");
+const point = (e) => { const r = canvas.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * 480, ((e.clientY - r.top) / r.height) * 270]; };
+canvas.addEventListener("mousedown", (e) => {
+  if (e.button !== 0 || !state.open) return;
+  const h = hits.find((h) => inside(h, point(e)));
+  if (!h) return;
+  if (h.kind === "tab") setTab(h.i);
+  if (h.kind === "item") { select(h.i); if (h.id) state.drag = { id: h.id, from: -1, start: point(e) }; }
+  if (h.kind === "slot" && h.id) state.drag = { id: h.id, from: h.i, start: point(e) };
+  if (h.kind === "slot" && state.registering && picked()) assign(h.i, picked());
+  if (h.kind === "basic" && tab().id === "basic") equip(picked());
+  if (h.kind === "register") confirm();
+});
+canvas.addEventListener("mousemove", (e) => (state.mouse = point(e)));
+canvas.addEventListener("mouseup", (e) => {
+  const d = state.drag;
+  state.drag = null;
+  if (!d) return;
+  const h = hits.find((h) => inside(h, point(e)));
+  if (h && h.kind === "slot") assign(h.i, d.id);
+  if (h && h.kind === "basic") equip(d.id);
+});
+canvas.addEventListener("dblclick", (e) => {
+  const h = hits.find((h) => inside(h, point(e)));
+  if (h && h.kind === "item" && BASIC.includes(h.id)) equip(h.id);
+  if (h && h.kind === "item" && SKILL.includes(h.id) && !slots.includes(h.id)) assign(Math.max(0, slots.indexOf("")), h.id);
+});
+canvas.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  const h = hits.find((h) => inside(h, point(e)));
+  if (h && h.kind === "slot") slots[h.i] = "";
+});
+document.getElementById("mobs").addEventListener("click", (e) => {
+  state.mobs = !state.mobs;
+  if (state.mobs) state.open = false; // 적이 나타나면 닫힌다
+  e.target.classList.toggle("on", state.mobs);
+  e.target.blur();
+});
+
+// ───────────────────────── 실행 ─────────────────────────
+function draw() {
+  hits = []; texts = [];
+  a.imageSmoothingEnabled = false;
+  a.drawImage(background, 0, 0);
+  rain(a);
+  if (state.open) { drawWindow(a); candles(a); } else drawGame(a);
+  const d = state.drag;
+  if (d && Math.hypot(state.mouse[0] - d.start[0], state.mouse[1] - d.start[1]) > 4) a.drawImage(ICONS[d.id], state.mouse[0] - 16, state.mouse[1] - 16);
+  out.imageSmoothingEnabled = false;
+  out.drawImage(art, 0, 0, 480 * S, 270 * S);
+  out.textBaseline = "middle";
+  for (const t of texts) {
+    out.font = `700 ${t.size * S}px ${FONT}`; out.textAlign = t.align;
+    out.fillStyle = "#08060a"; out.fillText(t.text, t.x * S + 2, t.y * S + 2);
+    out.fillStyle = t.col; out.fillText(t.text, t.x * S, t.y * S);
+  }
+}
+let last = 0;
+function loop(now) {
+  const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
+  last = now; time += dt;
+  draw();
+  requestAnimationFrame(loop);
+}
+// 시트를 읽고 시작. ?tab=1&item=2&t=2&still=1 로 특정 장면을 볼 수 있다.
+const images = {};
+Promise.all(Object.entries(SHEETS).map(([k, src]) => new Promise((done) => { const i = new Image(); i.onload = i.onerror = () => done(); i.src = src; SHEETS[k] = i; }))).then(() => {
+  const q = new URLSearchParams(location.search);
+  if (q.has("tab")) setTab(Number(q.get("tab")));
+  if (q.has("item")) select(Number(q.get("item")));
+  if (q.has("closed")) state.open = false;
+  if (q.has("still")) { time = Number(q.get("t") || 0); return draw(); }
+  requestAnimationFrame(loop);
+});
+</script>
+</body>
+</html>

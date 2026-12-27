@@ -1,0 +1,105 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>폐허 성당 픽셀 맵</title>
+<style>
+body{margin:0;background:#050407;color:#b9aab3;font:13px/1.5 system-ui,sans-serif;display:flex;flex-direction:column;align-items:center}
+canvas{image-rendering:pixelated;margin-top:8px;background:#000;touch-action:none}
+.bar{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;padding:8px;max-width:1100px}
+button{background:#241c27;color:#e3d6dd;border:1px solid #574556;padding:3px 10px;cursor:pointer}
+#parts{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;max-width:1100px;padding:8px}
+figure{margin:0;background:#2a4640;padding:6px;text-align:center}figure img{image-rendering:pixelated;max-height:110px;max-width:220px;display:block;margin:auto}
+.tab.on{background:#6a2436;border-color:#b06a70}
+textarea{width:900px;max-width:95vw;height:120px;background:#120e14;color:#cbb;display:none}
+</style></head><body>
+<div class="bar" id="tabs"></div>
+<canvas id="c" width="836" height="470"></canvas>
+<div class="bar"><span>←/→ 또는 A/D: 이동 (Shift: 빠르게) · 화면 드래그: 스크롤</span></div>
+<div class="bar" id="layers"></div>
+<div class="bar"><label><input type="checkbox" id="edit"> 편집 모드 (부품 드래그로 배치 변경)</label>
+<button id="play">▶ 컷신 재생</button><button id="reset">원래대로</button><button id="exp">배치 JSON 보기</button><button id="auto">자동 스크롤</button></div>
+<textarea id="out"></textarea>
+<div id="parts"></div>
+<script>
+const ASSETS=__ASSETS__, MAPS=__MAPS__;
+let MAP=MAPS[0];
+const cv=document.getElementById('c'),g=cv.getContext('2d');g.imageSmoothingEnabled=false;
+const W=cv.width,H=cv.height,MAX=MAPS[0].worldWidth-W,img={};
+const fit=()=>{const k=Math.max(1,Math.min(Math.floor((innerWidth-16)/W*2)/2,Math.floor((innerHeight-150)/H*2)/2));cv.style.width=Math.min(W*k,innerWidth-16)+'px'};
+addEventListener('resize',fit);fit();
+let cam=0,keys={},auto=0,dir=1,drag=null,hidden=new Set();
+const R=n=>Math.round(n);
+function blit(name,x,y,flip){const i=img[name];if(x>W||x+i.width<0)return;
+ if(flip){g.save();g.translate(R(x)+i.width,R(y));g.scale(-1,1);g.drawImage(i,0,0);g.restore()}else g.drawImage(i,R(x),R(y))}
+function tile(name,f,y,mirror,dx=0){const w=img[name].width;let k=Math.floor((cam*f-dx)/w);
+ for(;k*w+dx-cam*f<W;k++)blit(name,k*w+dx-cam*f,y,mirror&&(k&1))}
+const fc={};
+function flipped(n){if(!fc[n]){const i=img[n],c=fc[n]=document.createElement('canvas');c.width=i.width;c.height=i.height;const x=c.getContext('2d');x.translate(i.width,0);x.scale(-1,1);x.drawImage(i,0,0)}return fc[n]}
+let seed=1;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const motes=Array.from({length:90},()=>({x:rnd()*W,y:rnd()*H,v:2+rnd()*6,p:rnd()*7}));
+const fog=Array.from({length:60},()=>({x:rnd()*2200,y:322+rnd()*28,r:8+rnd()*18,p:rnd()*7}));
+// flickering flames, located from the bright pixels of the far altar
+const FLAMES=__FLAMES__;
+__CSJS__
+__CS3__
+__PLAY__
+const scene=()=>MAP.id==='room3'?CS3:CS;
+function frame(ms){
+ const t=ms/1000,sp=(keys.shift?6:2.5);
+ if(!PL.active){if(keys.arrowleft||keys.a){cam-=sp;auto=0}if(keys.arrowright||keys.d){cam+=sp;auto=0}}else{auto=0;drag=null}
+ if(auto){cam+=dir*.6;if(cam>=MAP.worldWidth-W)dir=-1;if(cam<=0)dir=1}
+ cam=Math.max(0,Math.min(MAP.worldWidth-W,cam));
+ if(scene().busy){keys={};auto=0;drag=null}
+ g.setTransform(1,0,0,1,0,0);g.fillStyle='#0b080d';g.fillRect(0,0,W,H);scene().tick(ms);PL.tick(ms);
+ for(const L of MAP.layers){
+  if(hidden.has(L.id))continue;
+  const f=L.parallax;
+  if(L.tile)tile(L.tile,f,L.y,L.mirror);
+  for(const o of L.items||[]){
+   const bob=o.bob?Math.sin(t*1.3+o.x)*3:0;
+   if(!scene().item(o,o.x-cam*f))blit(o.s,o.x-cam*f,o.y+bob,o.flip);
+   // continue the shaft downwards so mid columns never float
+   if(L.extendTo&&!/broken|stump/.test(o.s)){const i=img[o.s];for(let y=o.y+i.height;y<L.extendTo;y+=12)
+    g.drawImage(o.flip?flipped(o.s):i,0,i.height-14,i.width,12,R(o.x-cam*f),R(y),i.width,12)}
+   for(const[n,[fx,fy]]of (FLAMES[o.s]||[]).entries()){const x=R(o.x-cam*f+(o.flip?img[o.s].width-1-fx:fx)),y=R(o.y+fy),k=Math.sin(t*9+n*2.4)+Math.sin(t*5.3+n*7.2);
+    g.fillStyle=k>0?'#ffd9a0':'#d98a55';g.fillRect(x,y-(k>.7?2:1),1,k>.7?3:2);g.fillStyle='rgba(255,160,90,.07)';g.fillRect(x-3,y-4,7,8)}
+  }
+  scene().after(L);
+  PL.after(L);
+  if(L.id==='floor'&&MAP.id!=='room3'){g.fillStyle='#09060a';g.fillRect(0,L.y+img.floor.height,W,H)}
+  if(L.id==='struct'){for(const p of fog){const x=R(p.x-cam+Math.sin(t*.4+p.p)*10),r=R(p.r);
+    g.fillStyle='rgba(140,120,135,.045)';for(let j=0;j<3;j++)g.fillRect(x-r+j*4,R(p.y)-j*4,2*r-j*8,8+j*2)}}
+ }
+ if(!hidden.has('fx'))for(const m of motes){const y=((m.y-t*m.v)%H+H)%H,x=((m.x+Math.sin(t+m.p)*6-cam*.8)%W+W)%W;
+  g.fillStyle=m.p>5.5?'rgba(170,130,230,.7)':'rgba(190,170,180,.35)';g.fillRect(R(x),R(y),1,1)}
+ scene().end();
+ PL.end();
+ requestAnimationFrame(frame)}
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=1;if(e.key.startsWith('Arrow'))e.preventDefault()});
+addEventListener('keyup',e=>delete keys[e.key.toLowerCase()]);addEventListener('blur',()=>keys={});
+const pos=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]};
+const edit=document.getElementById('edit'),out=document.getElementById('out');
+cv.onpointerdown=e=>{const[x,y]=pos(e);cv.setPointerCapture(e.pointerId);auto=0;
+ if(edit.checked)for(const L of [...MAP.layers].reverse()){if(hidden.has(L.id))continue;
+  for(const o of [...(L.items||[])].reverse()){const i=img[o.s],lx=x+cam*L.parallax-o.x,ly=y-o.y;
+   if(lx>=0&&ly>=0&&lx<i.width&&ly<i.height){drag={o,L,dx:lx,dy:ly};return}}}
+ drag={pan:x,c:cam}};
+cv.onpointermove=e=>{if(!drag)return;const[x,y]=pos(e);
+ if(drag.o){drag.o.x=R(x+cam*drag.L.parallax-drag.dx);drag.o.y=R(y-drag.dy);if(out.style.display==='block')show()}
+ else cam=drag.c+drag.pan-x};
+cv.onpointerup=cv.onpointercancel=()=>drag=null;
+const show=()=>out.value=JSON.stringify(MAP,null,1);
+document.getElementById('exp').onclick=()=>{out.style.display='block';show();out.select()};
+document.getElementById('auto').onclick=e=>{auto=!auto;e.target.blur()};
+function select(n){PL.stop();CS.stop();CS3.stop();MAP=MAPS[n];cam=0;dir=1;drag=null;hidden.clear();out.style.display='none';
+ const bar=document.getElementById('layers'),parts=document.getElementById('parts');bar.textContent='';parts.textContent='';
+ [...document.querySelectorAll('.tab')].forEach((b,i)=>b.classList.toggle('on',i===n));
+ for(const L of [...MAP.layers,{id:'fx',name:'먼지 입자'}]){const l=document.createElement('label');
+  l.innerHTML=`<input type="checkbox" checked> ${L.name}`;l.firstChild.onchange=e=>{e.target.checked?hidden.delete(L.id):hidden.add(L.id);e.target.blur()};bar.append(l)}
+ const used=new Set(MAP.layers.flatMap(L=>[L.tile,...(L.items||[]).map(o=>o.s)]).filter(Boolean));
+ for(const s of used){const f=document.createElement('figure');f.innerHTML=`<img src="${ASSETS[s]}"><figcaption>${s}.png</figcaption>`;parts.append(f)}
+ history.replaceState(null,'','#'+MAP.id)}
+document.getElementById('play').onclick=e=>{if(MAP.id==='room1')select(1);PL.stop();scene().play();e.target.blur();cv.scrollIntoView({block:'nearest'})};
+document.getElementById('reset').onclick=e=>{CS.stop();CS3.stop();PL.stop();e.target.blur()};
+MAPS.forEach((m,i)=>{const b=document.createElement('button');b.className='tab';b.textContent=m.name;b.onclick=()=>{select(i);b.blur()};document.getElementById('tabs').append(b)});
+Promise.all(Object.entries(ASSETS).map(([n,src])=>new Promise((ok,no)=>{const i=new Image();i.onload=ok;i.onerror=no;i.src=src;img[n]=i}))).then(()=>{
+ select(Math.max(0,MAPS.findIndex(m=>'#'+m.id===location.hash)));const sim=+new URLSearchParams(location.search).get('pl');if(sim){CS3.play();PL.sim(sim)}
+ requestAnimationFrame(frame)});
+</script></body></html>

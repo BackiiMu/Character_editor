@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>스킬창 리메이크 — 기술 보관함</title>
+<style>
+  body { margin: 0; background: #07060a; color: #cfc6c4; font: 13px/1.6 -apple-system, sans-serif; }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 10px; }
+  canvas { display: block; width: 100%; aspect-ratio: 16 / 9; image-rendering: pixelated; }
+  button { background: #1c1820; color: #e3d9d4; border: 1px solid #4a4048; border-radius: 4px; padding: 3px 12px; cursor: pointer; }
+  button.on { background: #561a2a; border-color: #b0506a; }
+  .help { color: #8a7f86; margin-left: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div style="margin-bottom:8px">
+    <button id="mobs">적 있음 (테스트)</button>
+    <span class="help">K 열기/닫기 · 방향키 이동 · Tab 탭 전환 · Enter 등록 · 단축키로 바로 놓기 · Delete 비우기 · 마우스 클릭/끌기</span>
+  </div>
+  <canvas id="c" width="1920" height="1080"></canvas>
+</div>
+<script>
+"use strict";
+const SHEETS = __SHEETS__;
+const ART = __ART__, IMG = {};
+const FONT = '"Nanum Myeongjo", "AppleMyungjo", serif';
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const make = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
+let seed = 5;
+const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+
+__HEAD__
+// 그림은 960×540(레이아웃 480×270의 2배)에 그리고 화면에는 2배로 확대한다
+const art = make(480, 270), a = art.getContext("2d");
+const rect = (g, x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+const blit = (g, name, x, y) => g.drawImage(IMG[name], Math.round(x), Math.round(y));
+const icon = (g, id, cx, cy, size) => g.drawImage(IMG["ic_" + id + size], Math.round(cx - size / 2), Math.round(cy - size / 2));
+
+let hits = [], texts = [];
+const say = (text, x, y, size, col, align = "center") => texts.push({ text, x, y, size, col, align });
+const hit = (x, y, w, h, data) => hits.push({ x, y, w, h, ...data });
+const inside = (h, [x, y]) => x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h;
+
+function glow(g, x, y, r, rgb, al) {
+  // 부드러운 번짐 대신 계단식 도트 원
+  x = Math.round(x); y = Math.round(y); r = Math.round(r);
+  g.fillStyle = `rgba(${rgb},${al * .34})`;
+  for (const k of [1, .68, .4]) {
+    const q = Math.round(r * k);
+    for (let j = -q; j < q; j += 2) { const w = Math.round(Math.sqrt(Math.max(0, q * q - (j + 1) ** 2)) / 2) * 2; g.fillRect(x - w, y + j, w * 2, 2); }
+  }
+}
+function cell(g, x, y, s, id, { selected = false, blink = false } = {}) {
+  blit(g, "slot" + s, x, y);
+  if (id) {
+    const violet = SKILL.includes(id);
+    g.save(); g.beginPath(); g.rect(x + 3, y + 3, s - 6, s - 6); g.clip();
+    glow(g, x + s / 2, y + s / 2, s / 2, violet ? "140,80,200" : "150,60,70", .55);
+    g.restore();
+    icon(g, id, x + s / 2, y + s / 2, s >= 56 ? 48 : s >= 32 ? 32 : 22);
+  }
+  if (selected) {   // 네 귀퉁이에서 맥박치는 보랏빛
+    const p = Math.sin(time * 5) > 0 ? 2 : 1;
+    glow(g, x + s / 2, y + s / 2, s * .85, "170,110,240", .2);
+    for (const [cx, cy, dx, dy] of [[x - p, y - p, 1, 1], [x + s + p, y - p, -1, 1], [x - p, y + s + p, 1, -1], [x + s + p, y + s + p, -1, -1]])
+      for (let [col, o] of [["#08060a", .5], ["#e6cbff", 0]]) {
+        o = o ? 1 : 0;
+        rect(g, Math.min(cx, cx + dx * 7) + o, cy + o - (dy < 0 ? 2 : 0), 7, 2, col);
+        rect(g, cx + o - (dx < 0 ? 2 : 0), Math.min(cy, cy + dy * 7) + o, 2, 7, col);
+      }
+  }
+  if (blink && Math.sin(time * 10) > 0) { g.strokeStyle = "#e9c8ff"; g.lineWidth = 1; g.strokeRect(Math.round(x) + 2.5, y + 2.5, s - 5, s - 5); }
+}
+
+const CANDLES = [[82, 20, 10], [90, 20, 16], [98, 20, 7], [381, 20, 15], [390, 20, 9], [33, 253, 14], [42, 253, 23], [52, 253, 11], [419, 253, 12], [429, 253, 22], [439, 253, 14]];
+function candles(g) {
+  CANDLES.forEach(([x, y, h], i) => {
+    rect(g, x - 1, y - h - 1, 7, h + 1, "#0a0608"); rect(g, x, y - h, 5, h, "#b89c80"); rect(g, x, y - h, 2, h, "#ecd8b8"); rect(g, x + 4, y - h, 1, h, "#6a5444");
+    rect(g, x, y - h, 1, 3 + (i % 3), "#fff0d0"); rect(g, x + 3, y - h, 1, 5 + (i % 4), "#d0b898");
+    const f = Math.floor(time * 9 + i * 1.7) % 3;
+    glow(g, x + 2, y - h - 4, 17, "255,150,80", .26);
+    rect(g, x + 2, y - h - 2, 1, 2, "#2a1a14");
+    rect(g, x + 1, y - h - 6 - (f === 1), 3, 4 + (f === 1), "#f07828");
+    rect(g, x + 1 + (f === 2), y - h - 5, 2, 3, "#ffc040"); rect(g, x + 2, y - h - 4, 1, 2, "#fff4c8");
+  });
+}
+const drops = Array.from({ length: 170 }, () => ({ x: rnd() * 520, y: rnd() * 270, v: 180 + rnd() * 160, l: 4 + rnd() * 7 }));
+function rain(g) {
+  g.fillStyle = "rgba(180,180,210,0.24)";
+  for (const d of drops) {
+    const y = (d.y + time * d.v) % 280 - 10, x = (d.x - time * d.v * 0.06) % 520;
+    g.fillRect(Math.round((x + 520) % 520 - 20), Math.round(y), 1, Math.round(d.l));
+  }
+}
+
+function drawWindow(g) {
+  rect(g, 0, 0, 480, 270, "rgba(6,4,10,0.55)");
+  blit(g, "frame", 0, 0);
+  say("기술 보관함", 240, 31.5, 13, "#f1e6da");
+  TABS.forEach((t, i) => {
+    const on = i === state.tab, x = [94, 194, 292][i];
+    blit(g, `tab_${"abc"[i]}${on ? 1 : 0}`, x, 36 + 10);
+    if (on) { glow(g, x + t.w / 2, 55, 26, "200,80,110", .22); rect(g, x + 8, 62, t.w - 16, 1, "#f0a8b8"); }
+    say(t.label, x + t.w / 2, 56, 9, on ? "#fbeef0" : "#978d94");
+    hit(x, 46, t.w, 19, { kind: "tab", i });
+  });
+  const items = tab().items;
+  for (let i = 0; i < 12; i++) {
+    const x = 90 + (i % 4) * 44, y = 71 + Math.floor(i / 4) * 42, id = items[i] || "";
+    cell(g, x, y, 39, id, { selected: i === state.cursor });
+    hit(x, y, 39, 39, { kind: "item", i, id });
+    if (id && (id === basic || slots.includes(id))) {
+      const key = id === basic ? "X" : KEYS[slots.indexOf(id)];
+      rect(g, x + 27, y + 27, 11, 11, "#08060a"); rect(g, x + 28, y + 28, 9, 9, "#3a2a1c"); say(key, x + 32.5, y + 33, 7, "#f2d79a");
+    }
+  }
+  drawDetail(g);
+  drawBar(g);
+}
+
+function drawDetail(g) {
+  const id = picked(), cx = 347;
+  cell(g, cx - 31, 70, 62, "");
+  if (!id) {
+    say(tab().id === "passive" ? "아직 읽어낸 패시브가 없다" : "빈 칸", cx, 150, 9, "#8d8288");
+    if (tab().id === "passive") say("세 개까지 동시에 지닐 수 있다", cx, 162, 8, "#6f666c");
+    return;
+  }
+  const d = DATA[id];
+  glow(g, cx, 101, 30, SKILL.includes(id) ? "140,80,200" : "150,60,70", .6);
+  icon(g, id, cx, 101, 48);
+  blit(g, "name", cx - 47, 134);
+  say(d.name, cx, 140, 9.5, "#f4e8e0");
+  blit(g, "tag", cx - 28, 147);
+  say(tab().id === "skill" ? "스킬 공격" : "기본 공격", cx, 153, 6.5, "#e4d4ee");
+  const divider = (y) => { y = Math.round(y); rect(g, cx - 56, y, 112, 1, "#706074"); rect(g, cx - 56, y + 1, 112, 1, "#08060a"); rect(g, cx - 1, y - 2, 2, 5, "#d0a878"); rect(g, cx - 2, y - 1, 4, 3, "#d0a878"); };
+  divider(160);
+  const words = (d.desc + (d.cool ? ` (${d.cool}초)` : "")).split(" ");
+  const rows = [""];
+  for (const w of words) { if ((rows.at(-1) + " " + w).trim().length > 17) rows.push(w); else rows[rows.length - 1] = (rows.at(-1) + " " + w).trim(); }
+  rows.slice(0, 2).forEach((r, i) => say(r, cx, rows.length > 1 ? 169 + i * 8.5 : 172, 7.5, "#d6cbc8"));
+  divider(182.5);
+  const equipped = tab().id === "basic" ? basic === id : false;
+  const label = state.registering ? "놓을 키를 누르세요" : equipped ? "X에 장착 중" : tab().id === "basic" ? "⏎  X에 장착" : "⏎  단축키에 등록";
+  say(label, cx, 190, 7.5, state.registering && Math.sin(time * 8) > 0 ? "#e9c8ff" : "#b9aeb2");
+  hit(cx - 50, 183, 100, 12, { kind: "register" });
+}
+
+function drawBar(g) {
+  if (tab().id === "passive") {
+    for (let i = 0; i < 3; i++) {
+      const x = 144 + i * 56;
+      cell(g, x, 211, 30, "");
+      say(`패시브 ${i + 1}`, x + 15, 247, 7.5, "#a89c9e");
+    }
+  } else {
+    KEYS.forEach((key, i) => {
+      const x = 69 + i * 29, id = slots[i];
+      cell(g, x, 212, 27, id, { blink: state.registering && tab().id === "skill" });
+      say(key, x + 13.5, 246, 8, "#e4d6c8");
+      hit(x, 212, 27, 27, { kind: "slot", i, id });
+    });
+  }
+  cell(g, 375, 209, 32, basic, { blink: state.registering && tab().id === "basic" });
+  say("X", 391, 247, 9, "#f2d79a");
+  hit(375, 209, 32, 32, { kind: "basic" });
+}
+
+// 창을 닫은 상태: 게임 화면 흉내
+function drawGame(g) {
+  const idle = SHEETS.idle;
+  if (idle && idle.complete) g.drawImage(idle, (Math.floor(time * 8) % (idle.width / 128)) * 128, 0, 128, 96, 120 - 64, 168 - 74, 128, 96);
+  if (state.mobs) for (const x of [300, 352]) { glow(g, x + 8, 162, 20, "170,40,60", .35); rect(g, x, 154, 16, 18, "#4a1824"); rect(g, x + 3, 158, 3, 3, "#ffb070"); rect(g, x + 10, 158, 3, 3, "#ffb070"); }
+  [...KEYS, "X"].forEach((key, i) => {
+    const x = 90 + i * 27 + (i === 10 ? 8 : 0);
+    cell(g, x, 240, 24, i === 10 ? basic : slots[i]);
+    say(key, x + 4, 242, 5.5, "#f2d79a");
+  });
+  say(state.mobs ? "" : "K  기술 보관함", 440, 14, 8, "#b9aeb2");
+}
+
+__LOGIC__
+function draw() {
+  hits = []; texts = [];
+  a.setTransform(1, 0, 0, 1, 0, 0);
+  a.imageSmoothingEnabled = false;
+  blit(a, "bg", 0, 0);
+  rain(a);
+  if (state.open) { drawWindow(a); candles(a); } else drawGame(a);
+  const d = state.drag;
+  if (d && Math.hypot(state.mouse[0] - d.start[0], state.mouse[1] - d.start[1]) > 4) icon(a, d.id, state.mouse[0], state.mouse[1], 32);
+  out.imageSmoothingEnabled = false;
+  out.drawImage(art, 0, 0, 1920, 1080);
+  out.textBaseline = "middle";
+  for (const t of texts) {
+    out.font = `700 ${t.size * 4}px ${FONT}`; out.textAlign = t.align;
+    out.fillStyle = "#08060a"; out.fillText(t.text, t.x * 4 + 3, t.y * 4 + 3);
+    out.fillStyle = t.col; out.fillText(t.text, t.x * 4, t.y * 4);
+  }
+}
+let last = 0;
+function loop(now) {
+  const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
+  last = now; time += dt;
+  draw();
+  requestAnimationFrame(loop);
+}
+const load = (src, set) => new Promise((done) => { const i = new Image(); i.onload = i.onerror = () => done(); i.src = src; set(i); });
+Promise.all([
+  ...Object.entries(SHEETS).map(([k, src]) => load(src, (i) => (SHEETS[k] = i))),
+  ...Object.entries(ART).map(([k, src]) => load(src, (i) => (IMG[k] = i))),
+]).then(() => {
+  const q = new URLSearchParams(location.search);
+  if (q.has("tab")) setTab(Number(q.get("tab")));
+  if (q.has("item")) select(Number(q.get("item")));
+  if (q.has("closed")) state.open = false;
+  if (q.has("still")) { time = Number(q.get("t") || 0); return draw(); }
+  requestAnimationFrame(loop);
+});
+</script>
+</body>
+</html>

@@ -12,6 +12,7 @@
 | [../game/skill_ui_remake.html](../game/skill_ui_remake.html) | 스킬창 "기술"과 단축키 바 | 적용 |
 | [../game/skill_ui_mock.html](../game/skill_ui_mock.html) | 스킬창 이전 시안 | 위 시안으로 대체 |
 | [concept/검은빛_변이_컷씬.html](concept/검은빛_변이_컷씬.html) | 변이 컷씬 원본 | 프롤로그에 반영 |
+| [../game/monsters_mock.html](../game/monsters_mock.html) | 1·2장 몬스터 16종과 동작 | 아직 안 함 |
 | `../game/*_mock.html` | 마을, 방 4종, 2장 소화관 등 앞선 맵 시안 | [../game/README.md](../game/README.md) |
 
 ## 원화
